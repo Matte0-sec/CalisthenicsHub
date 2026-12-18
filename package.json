@@ -1,0 +1,26 @@
+{
+  "name": "calisthenics-hub",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "deploy": "node scripts/check-firebase-config.js && npm run build && firebase deploy --only hosting",
+    "test": "node --test src/lib/levels.test.js",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-calisthenics-hub \"vitest run tests\""
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase-tools": "^16.0.0",
+    "vite": "^7.2.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,793 @@
+import { firebaseConfigured } from "./firebase.js";
+import { ensureUserProfile, login, logout, register, sendPasswordReset, subscribeToAuth } from "./services/auth.js";
+import {
+  createGroup,
+  getActiveInvites,
+  getGroup,
+  getGroupMembers,
+  getProfile,
+  joinGroup,
+  leaveGroup,
+  removeMember,
+  renameGroup,
+  rotateInvite,
+  updateAchievedSkills,
+  updateDisplayName
+} from "./services/data.js";
+import { clearAvatarCache, getAvatarObjectUrl, uploadAvatar } from "./services/avatars.js";
+import { SKILLS, SKILL_CATEGORIES, SKILL_BY_ID } from "./data/skills.js";
+import { getLevel } from "./lib/levels.js";
+import "./styles.css";
+
+const root = document.querySelector("#app");
+const state = {
+  user: null,
+  profile: null,
+  group: null,
+  members: [],
+  invites: [],
+  invitesLoaded: false,
+  invitesLoading: false,
+  invitesError: "",
+  invitesLoadVersion: 0,
+  view: "dashboard",
+  authMode: "login",
+  loading: true,
+  loadingProgress: { percent: 0, label: "Anwendung wird gestartet" },
+  loadError: "",
+  mobileNavOpen: false
+};
+let authRevision = 0;
+let toastTimer;
+
+const navigation = [
+  ["dashboard", "⌂", "Dashboard"],
+  ["members", "◉", "Mitglieder"],
+  ["skills", "✦", "Skills"],
+  ["leaderboard", "↗", "Rangliste"],
+  ["profile", "◎", "Mein Profil"],
+  ["settings", "⚙", "Einstellungen"]
+];
+
+function escapeHtml(value = "") {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+function initials(name = "Athlet") {
+  return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
+}
+
+function formatDate(timestamp) {
+  if (!timestamp?.toDate) return "Gerade eben";
+  return new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "short" }).format(timestamp.toDate());
+}
+
+function getSortedMembers(members = state.members) {
+  return [...members].sort((a, b) => {
+    const levelDifference = getLevel(b.achievedSkillIds).level - getLevel(a.achievedSkillIds).level;
+    if (levelDifference) return levelDifference;
+    const pointsDifference = getLevel(b.achievedSkillIds).points - getLevel(a.achievedSkillIds).points;
+    if (pointsDifference) return pointsDifference;
+    return (a.displayName || "").localeCompare(b.displayName || "", "de");
+  });
+}
+
+function badgeMarkup(skillIds, compact = false) {
+  const level = getLevel(skillIds);
+  return `<span class="level-badge${compact ? " level-badge--compact" : ""}" style="--badge-color:${level.color}" title="Level ${level.level}: ${escapeHtml(level.name)}">
+    <span class="badge-gem" aria-hidden="true"><span>${level.level}</span></span>
+    <span class="badge-label">${escapeHtml(level.badge)}</span>
+  </span>`;
+}
+
+function avatarMarkup(profile, size = "normal") {
+  const name = escapeHtml(profile.displayName || "Athlet");
+  const path = profile.avatarPath ? escapeHtml(profile.avatarPath) : "";
+  return `<span class="avatar avatar--${size}" aria-label="Profilbild von ${name}">
+    <span class="avatar-fallback" aria-hidden="true">${escapeHtml(initials(profile.displayName))}</span>
+    ${path ? `<img data-avatar-path="${path}" alt="" hidden>` : ""}
+  </span>`;
+}
+
+function renderConfigNotice() {
+  root.innerHTML = `<main class="config-screen">
+    <div class="brand-mark" aria-hidden="true">CH</div>
+    <p class="eyebrow">Calisthenics Hub · Einrichtung</p>
+    <h1>Firebase verbinden</h1>
+    <p>Die Firebase-Web-Konfiguration fehlt. Erstelle eine lokale <code>.env.local</code>-Datei auf Basis von <code>.env.example</code>, trage dort die Web-App-Werte deines Firebase-Projekts ein und starte den Entwicklungsserver neu.</p>
+    <ol>
+      <li>E-Mail/Passwort-Anmeldung in Firebase Authentication aktivieren.</li>
+      <li>Cloud Firestore erstellen und <code>firestore.rules</code> veröffentlichen.</li>
+      <li>Cloud Storage aktivieren, <code>storage.rules</code> veröffentlichen und die passende Firebase Storage-Bucket-ID eintragen.</li>
+    </ol>
+    <p class="setup-note">Konfigurationswerte im Browser sind keine Admin-Geheimnisse. Zugriffsschutz entsteht durch Firebase Security Rules.</p>
+  </main>`;
+}
+
+function renderLoading() {
+  const hasError = Boolean(state.loadError);
+  const { percent, label } = state.loadingProgress;
+  const activeStep = percent < 28 ? 0 : percent < 60 ? 1 : 2;
+  const steps = ["Konto", "Profil", "Team"];
+  root.innerHTML = `<main class="loading-screen" role="status" aria-live="polite">
+    <div class="loading-glow" aria-hidden="true"></div>
+    <section class="loading-card">
+      <header class="loading-brand"><span class="brand-mark">CH</span><span>CALISTHENICS<span class="brand-light">HUB</span></span></header>
+      <div class="loading-emblem${hasError ? " loading-emblem--error" : ""}" aria-hidden="true">${hasError ? "!" : "<span>CH</span>"}</div>
+      <p class="eyebrow loading-eyebrow">DEIN TRAININGSBEREICH <span>/</span> STARTUP</p>
+      <h1>${hasError ? "Laden fehlgeschlagen." : "Dein Team wartet."}</h1>
+      <p class="loading-copy">${hasError ? escapeHtml(state.loadError) : "Wir bereiten deinen persönlichen Trainingsbereich vor."}</p>
+      ${hasError ? "" : `<div class="loading-progress">
+        <div class="loading-progress-meta"><span>${escapeHtml(label)}</span><strong>${percent}<small>%</small></strong></div>
+        <div class="loading-track" role="progressbar" aria-label="Ladefortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>
+      </div>
+      <div class="loading-steps" aria-hidden="true">${steps.map((step, index) => `<span class="${index < activeStep ? "is-done" : index === activeStep ? "is-current" : ""}"><i></i>${step}</span>`).join("")}</div>`}
+      ${hasError ? `<div class="load-error-actions"><button class="button button--secondary" type="button" data-action="retry-load">Erneut versuchen</button><button class="text-button" type="button" data-action="logout">Abmelden</button></div>` : ""}
+    </section>
+    <p class="loading-footnote">CALISTHENICS HUB <span>·</span> KEEP MOVING</p>
+  </main>`;
+}
+
+function setLoadingProgress(percent, label) {
+  state.loadingProgress = { percent, label };
+  if (state.loading) render();
+}
+
+function renderAuth() {
+  const registering = state.authMode === "register";
+  root.innerHTML = `<main class="auth-layout">
+    <section class="auth-story">
+      <a class="brand" href="#" aria-label="Calisthenics Hub Startseite"><span class="brand-mark">CH</span><span>CALISTHENICS<span class="brand-light">HUB</span></span></a>
+      <div class="auth-pitch">
+        <p class="eyebrow"><span class="live-dot"></span> DEIN TEAM. DEIN FORTSCHRITT.</p>
+        <h1>Stärker werden.<br><span>Zusammen.</span></h1>
+        <p>Tracke deine Skills, feiere Fortschritte und wachse mit deiner Calisthenics-Community.</p>
+        <div class="auth-stats"><div><strong>15</strong><span>Skills</span></div><i></i><div><strong>7</strong><span>Level</span></div><i></i><div><strong>1</strong><span>Team</span></div></div>
+      </div>
+      <div class="auth-footer"><span>BUILT FOR MOVEMENT</span><span>01 — 07</span></div>
+    </section>
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="mobile-brand"><span class="brand-mark">CH</span><span>CALISTHENICS<span class="brand-light">HUB</span></span></div>
+        <p class="eyebrow">${registering ? "NEU HIER?" : "WILLKOMMEN ZURÜCK"}</p>
+        <h2>${registering ? "Dein Start beginnt hier." : "Schön, dass du da bist."}</h2>
+        <p class="muted">${registering ? "Erstelle dein Konto und finde dein Team." : "Melde dich an und mach dort weiter, wo du aufgehört hast."}</p>
+        <form data-form="${registering ? "register" : "login"}" class="form-stack">
+          ${registering ? `<label class="field-label">Benutzername<input class="text-input" name="displayName" autocomplete="nickname" minlength="2" maxlength="24" placeholder="z. B. Alex" required></label>` : ""}
+          <label class="field-label">E-Mail-Adresse<input class="text-input" name="email" type="email" autocomplete="email" placeholder="du@beispiel.de" required></label>
+          <label class="field-label">Passwort<input class="text-input" name="password" type="password" autocomplete="${registering ? "new-password" : "current-password"}" minlength="${registering ? "6" : "1"}" placeholder="${registering ? "Mindestens 6 Zeichen" : "Dein Passwort"}" required></label>
+          ${!registering ? `<button class="text-button forgot-button" type="button" data-action="reset-password">Passwort vergessen?</button>` : ""}
+          <button class="button button--primary button--wide" type="submit">${registering ? "Konto erstellen" : "Anmelden"}<span aria-hidden="true">→</span></button>
+        </form>
+        <p class="auth-switch">${registering ? "Du hast schon ein Konto?" : "Noch kein Konto?"} <button class="text-button" type="button" data-action="toggle-auth">${registering ? "Anmelden" : "Jetzt registrieren"}</button></p>
+        <p class="auth-terms">Mit der Nutzung stimmst du den Gruppenregeln deiner Community zu.</p>
+      </div>
+    </section>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>`;
+}
+
+function renderGroupChoice() {
+  root.innerHTML = `<main class="group-setup">
+    <header class="setup-header"><a class="brand" href="#"><span class="brand-mark">CH</span><span>CALISTHENICS<span class="brand-light">HUB</span></span></a><button class="text-button" type="button" data-action="logout">Abmelden</button></header>
+    <section class="setup-content">
+      <p class="eyebrow"><span class="live-dot"></span> GUT, DASS DU DA BIST</p>
+      <h1>Finde dein <span>Team.</span></h1>
+      <p class="muted">Erstelle eine neue Trainingsgruppe oder tritt mit einem Einladungscode bei.</p>
+      <div class="choice-grid">
+        <article class="choice-card">
+          <span class="choice-icon">✳</span><p class="eyebrow">FÜR ORGANISATOREN</p><h2>Gruppe erstellen</h2>
+          <p>Starte deine eigene Community und lade deine Trainingspartner ein.</p>
+          <form data-form="create-group" class="form-stack">
+            <label class="field-label">Gruppenname<input class="text-input" name="groupName" minlength="2" maxlength="40" placeholder="z. B. Park Athletes Berlin" required></label>
+            <button class="button button--primary button--wide" type="submit">Gruppe erstellen <span aria-hidden="true">→</span></button>
+          </form>
+        </article>
+        <article class="choice-card choice-card--join">
+          <span class="choice-icon">⌁</span><p class="eyebrow">DU HAST EINE EINLADUNG?</p><h2>Gruppe beitreten</h2>
+          <p>Gib den 12-stelligen Code ein, den dein Gruppenadmin mit dir geteilt hat.</p>
+          <form data-form="join-group" class="form-stack">
+            <label class="field-label">Einladungscode<input class="text-input invite-input" name="inviteCode" minlength="12" maxlength="12" autocomplete="off" placeholder="ABCD 2345 EFGH" required></label>
+            <button class="button button--secondary button--wide" type="submit">Gruppe beitreten <span aria-hidden="true">→</span></button>
+          </form>
+        </article>
+      </div>
+      <p class="setup-hint">Deine Skills und dein Profil bleiben gespeichert, auch wenn du die Gruppe wechselst.</p>
+    </section>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>`;
+}
+
+function renderSidebar() {
+  const admin = state.members.find((member) => member.uid === state.user.uid)?.role === "admin";
+  const items = admin ? [...navigation, ["admin", "⚙", "Gruppenverwaltung"]] : navigation;
+  return `<aside class="sidebar${state.mobileNavOpen ? " sidebar--open" : ""}">
+    <a class="brand" href="#" data-action="navigate" data-view="dashboard"><span class="brand-mark">CH</span><span>CALISTHENICS<span class="brand-light">HUB</span></span></a>
+    <div class="sidebar-group">
+      <p class="nav-caption">MENÜ</p>
+      <nav aria-label="Hauptnavigation">${items.map(([id, icon, label]) => `<button class="nav-item${state.view === id ? " nav-item--active" : ""}" type="button" data-action="navigate" data-view="${id}" ${id === "admin" && !admin ? "hidden" : ""}><span class="nav-icon" aria-hidden="true">${icon}</span>${label}${id === "admin" ? `<span class="admin-tag">ADMIN</span>` : ""}</button>`).join("")}</nav>
+    </div>
+    <div class="sidebar-group sidebar-group--team"><p class="nav-caption">DEINE GRUPPE</p><div class="team-chip"><span class="team-dot"></span><span>${escapeHtml(state.group.name)}</span></div><p class="team-member-count">${state.members.length} ${state.members.length === 1 ? "Mitglied" : "Mitglieder"}</p></div>
+    <div class="sidebar-bottom">
+      <button class="user-chip" type="button" data-action="navigate" data-view="profile">${avatarMarkup(state.profile, "small")}<span class="user-chip-copy"><strong>${escapeHtml(state.profile.displayName)}</strong><small>Level ${getLevel(state.profile.achievedSkillIds).level} · ${escapeHtml(getLevel(state.profile.achievedSkillIds).name)}</small></span><span class="user-chip-more">···</span></button>
+      <button class="nav-item signout-button" type="button" data-action="logout"><span class="nav-icon" aria-hidden="true">↪</span>Abmelden</button>
+    </div>
+  </aside>`;
+}
+
+function renderDashboard() {
+  const level = getLevel(state.profile.achievedSkillIds);
+  const ranked = getSortedMembers();
+  const top = ranked.slice(0, 3);
+  const recent = [...state.members]
+    .filter((member) => member.uid !== state.user.uid && member.lastAchievedSkillId)
+    .sort((a, b) => (b.skillUpdatedAt?.toMillis?.() ?? 0) - (a.skillUpdatedAt?.toMillis?.() ?? 0))
+    .slice(0, 4);
+  const nextLevelText = level.nextLevel ? `Noch ${level.nextLevel.threshold - level.points} Punkte bis ${level.nextLevel.name}` : "Höchstes Level erreicht";
+  const achieved = state.profile.achievedSkillIds || [];
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> TRAININGSÜBERSICHT</p><h1>Dein Dashboard<span class="heading-dot">.</span></h1><p class="muted">Dein Fortschritt. Dein Team. Dein nächster Move.</p></div><button class="icon-button refresh-button" type="button" data-action="refresh" aria-label="Dashboard aktualisieren" title="Aktualisieren">↻</button></div>
+    <div class="dashboard-grid">
+      <article class="panel level-panel">
+        <div class="panel-topline"><span class="eyebrow">DEIN LEVEL</span><span class="level-number">LEVEL ${level.level} / 07</span></div>
+        <div class="level-feature">
+          <div class="large-badge" style="--badge-color:${level.color}"><span class="large-badge-ring"><span>${level.level}</span></span><small>${escapeHtml(level.badge)}</small></div>
+          <div class="level-copy"><h2>${escapeHtml(level.name)}</h2><p>${escapeHtml(level.description)}</p><div class="level-points"><strong>${level.points}</strong><span>Skill-Punkte</span></div></div>
+        </div>
+        <div class="progress-label"><span>FORTSCHRITT</span><span>${level.progress}%</span></div>
+        <div class="progress-track" role="progressbar" aria-label="Fortschritt zum nächsten Level" aria-valuenow="${level.progress}" aria-valuemin="0" aria-valuemax="100"><span style="width:${level.progress}%;--progress-color:${level.color}"></span></div>
+        <p class="progress-caption">${escapeHtml(nextLevelText)}</p>
+      </article>
+      <article class="panel skill-summary-panel">
+        <div class="panel-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND</p><h2>Skills erreicht</h2></div><button class="text-button" type="button" data-action="navigate" data-view="skills">Alle Skills <span aria-hidden="true">→</span></button></div>
+        <div class="skill-count"><strong>${achieved.length.toString().padStart(2, "0")}</strong><span>von ${SKILLS.length}<small> katalogisierten Skills</small></span></div>
+        <div class="mini-skill-list">${achieved.length
+          ? achieved.slice(0, 5).map((id) => {
+            const skill = SKILL_BY_ID.get(id);
+            return skill ? `<span class="mini-skill"><span>${skill.icon}</span>${escapeHtml(skill.name)}</span>` : "";
+          }).join("")
+          : `<p class="empty-note">Markiere in deiner Skill-Übersicht, was du bereits beherrschst.</p>`}
+          ${achieved.length > 5 ? `<span class="mini-skill mini-skill--more">+${achieved.length - 5}</span>` : ""}
+        </div>
+        <button class="button button--secondary button--small" type="button" data-action="navigate" data-view="skills">Skills aktualisieren</button>
+      </article>
+      <article class="panel leaderboard-preview">
+        <div class="panel-heading"><div><p class="eyebrow">TEAM-PERFORMANCE</p><h2>Top Athleten</h2></div><button class="text-button" type="button" data-action="navigate" data-view="leaderboard">Rangliste <span aria-hidden="true">→</span></button></div>
+        <div class="preview-list">${top.map((member, index) => {
+          const memberLevel = getLevel(member.achievedSkillIds);
+          return `<div class="preview-row"><span class="rank-number rank-number--${index + 1}">${String(index + 1).padStart(2, "0")}</span>${avatarMarkup(member, "small")}<span class="member-copy"><strong>${escapeHtml(member.displayName)}${member.uid === state.user.uid ? `<small class="you-label">DU</small>` : ""}</strong><small>${escapeHtml(memberLevel.name)} · ${memberLevel.points} Punkte</small></span>${badgeMarkup(member.achievedSkillIds, true)}</div>`;
+        }).join("") || `<p class="empty-note">Noch keine Mitglieder in der Gruppe.</p>`}</div>
+      </article>
+      <article class="panel activity-panel">
+        <div class="panel-heading"><div><p class="eyebrow">DIE COMMUNITY</p><h2>Frische Fortschritte</h2></div><span class="activity-live"><i></i> AKTUELL</span></div>
+        <div class="activity-list">${recent.map((member) => {
+          const skill = SKILL_BY_ID.get(member.lastAchievedSkillId);
+          return `<div class="activity-row">${avatarMarkup(member, "small")}<div class="activity-copy"><p><strong>${escapeHtml(member.displayName)}</strong> hat Fortschritt geteilt</p><span>${skill ? `${escapeHtml(skill.name)} erreicht` : "Skills aktualisiert"} · ${formatDate(member.skillUpdatedAt)}</span></div><span class="activity-spark" aria-hidden="true">✦</span></div>`;
+        }).join("") || `<p class="empty-note">Wenn dein Team Skills aktualisiert, erscheinen sie hier.</p>`}</div>
+      </article>
+    </div>
+  </section>`;
+}
+
+function renderMemberCard(member, index) {
+  const level = getLevel(member.achievedSkillIds);
+  const skills = (member.achievedSkillIds || []).map((id) => SKILL_BY_ID.get(id)).filter(Boolean);
+  const isOwner = member.uid === state.group.ownerUid;
+  const canRemove = state.members.find((item) => item.uid === state.user.uid)?.role === "admin" && member.uid !== state.user.uid && !isOwner;
+  return `<article class="member-card">
+    <div class="member-card-top"><span class="member-rank">#${String(index + 1).padStart(2, "0")}</span>${canRemove ? `<button class="icon-button member-remove" type="button" data-action="remove-member" data-uid="${escapeHtml(member.uid)}" aria-label="${escapeHtml(member.displayName)} aus Gruppe entfernen" title="Mitglied entfernen">×</button>` : `<span class="member-role">${isOwner ? "GRÜNDER" : "MITGLIED"}</span>`}</div>
+    <div class="member-card-profile">${avatarMarkup(member, "large")}<div class="member-card-name"><h2>${escapeHtml(member.displayName)}${member.uid === state.user.uid ? `<small class="you-label">DU</small>` : ""}</h2><p>${isOwner ? "Gruppenadmin" : "Athlet"}${member.role === "admin" && !isOwner ? " · Admin" : ""}</p></div></div>
+    <div class="member-level-row">${badgeMarkup(member.achievedSkillIds)}<div class="member-level-copy"><strong>Level ${level.level} · ${escapeHtml(level.name)}</strong><small>${level.points} gewichtete Punkte</small></div></div>
+    <div class="member-skill-summary"><div class="progress-label"><span>ERREICHTE SKILLS</span><span>${skills.length}/${SKILLS.length}</span></div><div class="member-skill-pills">${skills.length ? skills.slice(0, 4).map((skill) => `<span title="${escapeHtml(skill.name)}">${skill.icon}</span>`).join("") : `<span class="no-skills">Noch keine Skills markiert</span>`}${skills.length > 4 ? `<span class="extra-skill-count">+${skills.length - 4}</span>` : ""}</div></div>
+  </article>`;
+}
+
+function renderMembers() {
+  const ranked = getSortedMembers();
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">DEIN TEAM <span class="heading-slash">/</span> COMMUNITY</p><h1>Mitglieder<span class="heading-dot">.</span></h1><p class="muted">${state.members.length} Athleten trainieren in ${escapeHtml(state.group.name)}.</p></div></div>
+    <div class="members-toolbar"><span class="eyebrow">NACH LEVEL &amp; SKILL-PUNKTEN SORTIERT</span><span class="toolbar-count">${String(ranked.length).padStart(2, "0")} MITGLIEDER</span></div>
+    <div class="member-grid">${ranked.map(renderMemberCard).join("") || `<p class="empty-note">Deiner Gruppe sind noch keine Mitglieder beigetreten.</p>`}</div>
+  </section>`;
+}
+
+function renderSkills() {
+  const achieved = new Set(state.profile.achievedSkillIds || []);
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> SKILL-BIBLIOTHEK</p><h1>Skills<span class="heading-dot">.</span></h1><p class="muted">Markiere selbst, welche Skills du bereits sicher beherrschst. Deine Auswahl bestimmt dein Level.</p></div><div class="skill-total"><strong>${achieved.size}</strong><span>ERREICHT</span></div></div>
+    <form data-form="skills">
+      ${SKILL_CATEGORIES.map((category, categoryIndex) => {
+        const categorySkills = SKILLS.filter((skill) => skill.category === category);
+        const categoryPoints = categorySkills.filter((skill) => achieved.has(skill.id)).reduce((sum, skill) => sum + skill.weight, 0);
+        return `<section class="skill-category">
+          <div class="category-heading"><div><span class="category-index">0${categoryIndex + 1}</span><div><p class="eyebrow">SCHWIERIGKEITSSTUFE</p><h2>${category}</h2></div></div><span class="category-points">${categorySkills.filter((skill) => achieved.has(skill.id)).length}/${categorySkills.length} <small>· ${categoryPoints} PTS</small></span></div>
+          <div class="skill-grid">${categorySkills.map((skill) => `<label class="skill-card${achieved.has(skill.id) ? " skill-card--achieved" : ""}">
+            <input type="checkbox" name="skills" value="${skill.id}" ${achieved.has(skill.id) ? "checked" : ""}>
+            <span class="skill-check" aria-hidden="true">✓</span><span class="skill-symbol" aria-hidden="true">${skill.icon}</span>
+            <span class="skill-card-title">${escapeHtml(skill.name)}</span><span class="skill-card-description">${escapeHtml(skill.description)}</span>
+            <span class="skill-weight">${skill.weight} ${skill.weight === 1 ? "PUNKT" : "PUNKTE"}</span>
+          </label>`).join("")}</div>
+        </section>`;
+      }).join("")}
+      <div class="skills-save-bar"><p>Deine Auswahl wird mit deinem Profil und der Gruppenrangliste synchronisiert.</p><button class="button button--primary" type="submit">Auswahl speichern <span aria-hidden="true">→</span></button></div>
+    </form>
+  </section>`;
+}
+
+function renderLeaderboard() {
+  const ranked = getSortedMembers();
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> WETTBEWERB</p><h1>Rangliste<span class="heading-dot">.</span></h1><p class="muted">Level zuerst, gewichtete Skill-Punkte als Tie-Breaker.</p></div></div>
+    <div class="panel leaderboard-panel"><div class="leaderboard-head"><span>PLATZ</span><span>ATHLET</span><span>LEVEL</span><span>SKILLS</span><span>PUNKTE</span></div>
+      ${ranked.map((member, index) => {
+        const level = getLevel(member.achievedSkillIds);
+        return `<div class="leaderboard-row${member.uid === state.user.uid ? " leaderboard-row--you" : ""}">
+          <span class="leaderboard-rank leaderboard-rank--${index + 1}">${String(index + 1).padStart(2, "0")}</span>
+          <span class="leaderboard-athlete">${avatarMarkup(member, "small")}<span><strong>${escapeHtml(member.displayName)}${member.uid === state.user.uid ? `<small class="you-label">DU</small>` : ""}</strong><small>${member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span></span>
+          <span class="leaderboard-level">${badgeMarkup(member.achievedSkillIds, true)}<span>${escapeHtml(level.name)}</span></span>
+          <span class="leaderboard-skill-count">${(member.achievedSkillIds || []).length}<small> / 15</small></span>
+          <span class="leaderboard-points">${level.points}<small> PTS</small></span>
+        </div>`;
+      }).join("") || `<p class="empty-note">Noch keine Ranglistendaten vorhanden.</p>`}
+    </div>
+  </section>`;
+}
+
+function renderProfile() {
+  const level = getLevel(state.profile.achievedSkillIds);
+  const attainedSkills = (state.profile.achievedSkillIds || []).map((id) => SKILL_BY_ID.get(id)).filter(Boolean);
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">ATHLETENKARTE <span class="heading-slash">/</span> PROFIL</p><h1>Mein Profil<span class="heading-dot">.</span></h1><p class="muted">Dein Profil ist für Mitglieder deiner Gruppe sichtbar.</p></div></div>
+    <div class="profile-layout">
+      <article class="panel profile-hero">
+        <div class="profile-cover"><span class="cover-orbit cover-orbit--one"></span><span class="cover-orbit cover-orbit--two"></span><span class="cover-label">ATHLETE PROFILE / ${String(level.level).padStart(2, "0")}</span></div>
+        <div class="profile-identity">${avatarMarkup(state.profile, "profile")}<div><h2>${escapeHtml(state.profile.displayName)}</h2><p>${escapeHtml(state.group.name)}</p></div>${badgeMarkup(state.profile.achievedSkillIds)}</div>
+        <div class="profile-stats"><div><strong>${attainedSkills.length}</strong><span>SKILLS</span></div><div><strong>${level.points}</strong><span>SKILL-PUNKTE</span></div><div><strong>${level.level}<small>/07</small></strong><span>LEVEL</span></div></div>
+        <div class="profile-level-description"><span class="level-accent" style="--badge-color:${level.color}"></span><p><strong>${escapeHtml(level.name)}</strong><span>${escapeHtml(level.description)}</span></p></div>
+      </article>
+      <div class="profile-edit-column">
+        <article class="panel edit-panel"><p class="eyebrow">PROFILBEARBEITUNG</p><h2>Deine Angaben</h2>
+          <form data-form="profile" class="form-stack">
+            <label class="field-label">Benutzername<input class="text-input" name="displayName" minlength="2" maxlength="24" value="${escapeHtml(state.profile.displayName)}" required></label>
+            <label class="field-label">Profilbild <span class="optional-note">JPG, PNG oder WebP · max. 2 MB</span><input class="file-input" name="avatar" type="file" accept="image/jpeg,image/png,image/webp"></label>
+            <button class="button button--primary" type="submit">Änderungen speichern <span aria-hidden="true">→</span></button>
+          </form>
+        </article>
+        <article class="panel profile-skills"><div class="panel-heading"><div><p class="eyebrow">DEINE ERFOLGE</p><h2>Erreichte Skills</h2></div><button class="text-button" type="button" data-action="navigate" data-view="skills">Bearbeiten →</button></div>
+          <div class="profile-skill-list">${attainedSkills.length ? attainedSkills.map((skill) => `<span class="profile-skill-chip"><span>${skill.icon}</span>${escapeHtml(skill.name)}</span>`).join("") : `<p class="empty-note">Noch keine Skills markiert.</p>`}</div>
+        </article>
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderAdmin() {
+  const activeInvite = state.invites[0];
+  const removable = getSortedMembers().filter((member) => member.uid !== state.user.uid && member.uid !== state.group.ownerUid);
+  const inviteContent = state.invitesLoading
+    ? `<p class="empty-note">Einladungscode wird geladen …</p>`
+    : state.invitesError
+      ? `<p class="empty-note">${escapeHtml(state.invitesError)}</p><button class="text-button" type="button" data-action="load-invites">Erneut versuchen</button>`
+      : activeInvite
+        ? `<div class="invite-code-row"><code>${escapeHtml(activeInvite.code)}</code><button class="button button--secondary button--small" type="button" data-action="copy-invite" data-code="${escapeHtml(activeInvite.code)}">Code kopieren</button></div>`
+        : `<p class="empty-note">Kein aktiver Code vorhanden.</p>`;
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">ADMIN-BEREICH <span class="heading-slash">/</span> DEIN TEAM</p><h1>Gruppenverwaltung<span class="heading-dot">.</span></h1><p class="muted">Verwalte Gruppeninfos, Einladungen und Mitglieder.</p></div><span class="admin-badge">✳ GRUPPENADMIN</span></div>
+    <div class="admin-grid">
+      <article class="panel admin-panel"><p class="eyebrow">GRUPPENINFORMATION</p><h2>Dein Team</h2>
+        <form data-form="group-name" class="form-stack">
+          <label class="field-label">Gruppenname<input class="text-input" name="groupName" minlength="2" maxlength="40" value="${escapeHtml(state.group.name)}" required></label>
+          <button class="button button--secondary" type="submit">Namen speichern</button>
+        </form>
+        <div class="group-meta"><span>MITGLIEDER</span><strong>${String(state.members.length).padStart(2, "0")}</strong><span>GRUPPEN-ID</span><code>${escapeHtml(state.group.id)}</code></div>
+      </article>
+      <article class="panel admin-panel invite-panel"><p class="eyebrow">MITGLIEDER EINLADEN</p><h2>Einladungscode</h2><p class="muted">Teile diesen privaten Code mit neuen Mitgliedern. Beim Erstellen eines neuen Codes wird der alte ungültig.</p>
+        ${inviteContent}
+        <button class="text-button rotate-invite" type="button" data-action="rotate-invite">↻ Einladungscode erneuern</button>
+      </article>
+      <article class="panel admin-panel admin-members"><div class="panel-heading"><div><p class="eyebrow">GRUPPENZUGANG</p><h2>Mitglieder verwalten</h2></div><span class="toolbar-count">${removable.length} ENTFERNBAR</span></div>
+        <div class="admin-member-list">${state.members.map((member) => `<div class="admin-member-row">${avatarMarkup(member, "small")}<span class="member-copy"><strong>${escapeHtml(member.displayName)}</strong><small>${member.uid === state.group.ownerUid ? "GRÜNDER · NICHT ENTFERNBAR" : member.uid === state.user.uid ? "DU · ADMIN" : member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span>${member.uid !== state.group.ownerUid && member.uid !== state.user.uid ? `<button class="text-button danger-button" type="button" data-action="remove-member" data-uid="${escapeHtml(member.uid)}">Entfernen</button>` : `<span class="member-role">${member.uid === state.group.ownerUid ? "OWNER" : "DU"}</span>`}</div>`).join("") || `<p class="empty-note">Keine Gruppenmitglieder.</p>`}</div>
+      </article>
+    </div>
+  </section>`;
+}
+
+function renderSettings() {
+  const membership = state.members.find((member) => member.uid === state.user.uid);
+  const isAdmin = membership?.role === "admin";
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">KONTO <span class="heading-slash">/</span> PREFERENCES</p><h1>Einstellungen<span class="heading-dot">.</span></h1><p class="muted">Verwalte dein Konto und deine Gruppenmitgliedschaft.</p></div></div>
+    <div class="settings-grid">
+      <article class="panel settings-card"><p class="eyebrow">KONTO</p><h2>Dein Zugang</h2><div class="settings-line"><span>E-Mail-Adresse</span><strong>${escapeHtml(state.user.email || "Nicht verfügbar")}</strong></div><div class="settings-line"><span>Benutzername</span><strong>${escapeHtml(state.profile.displayName)}</strong></div><div class="settings-line"><span>Firebase-Nutzer-ID</span><code>${escapeHtml(state.user.uid)}</code></div><button class="button button--secondary" type="button" data-action="reset-password-profile">Passwort-Reset senden</button></article>
+      <article class="panel settings-card"><p class="eyebrow">DEINE COMMUNITY</p><h2>${escapeHtml(state.group.name)}</h2><p class="muted">${state.members.length} Mitglieder · ${isAdmin ? "Du bist Admin." : "Du bist Mitglied."}</p>${isAdmin ? `<p class="settings-note">Der Gruppenersteller kann seine Gruppe in dieser Version nicht verlassen.</p>` : `<button class="button button--danger" type="button" data-action="leave-group">Gruppe verlassen</button>`}</article>
+      <article class="panel settings-card settings-about"><p class="eyebrow">CALISTHENICS HUB</p><h2>Trainiere mit Plan.</h2><p class="muted">Deine Skills werden selbst eingeschätzt und bestimmen dein Level über Schwierigkeitspunkte. Die Rangliste zeigt den Fortschritt deiner Gruppe.</p><span class="version-mark">CH <small>01.00</small></span></article>
+    </div>
+  </section>`;
+}
+
+function renderWorkspace() {
+  const pages = {
+    dashboard: renderDashboard,
+    members: renderMembers,
+    skills: renderSkills,
+    leaderboard: renderLeaderboard,
+    profile: renderProfile,
+    settings: renderSettings,
+    admin: renderAdmin
+  };
+  if (state.view === "admin" && state.members.find((member) => member.uid === state.user.uid)?.role !== "admin") {
+    state.view = "dashboard";
+  }
+  const activeView = pages[state.view] ? state.view : "dashboard";
+  root.innerHTML = `<div class="app-shell">${renderSidebar()}<main class="main-area">
+    <header class="mobile-header"><button class="icon-button mobile-menu-button" type="button" data-action="toggle-nav" aria-label="Navigation öffnen">☰</button><a class="brand" href="#" data-action="navigate" data-view="dashboard"><span class="brand-mark">CH</span><span>CALISTHENICS<span class="brand-light">HUB</span></span></a><button class="icon-button" type="button" data-action="refresh" aria-label="Aktualisieren">↻</button></header>
+    <div class="workspace-topbar"><span class="topbar-status"><i></i> SYSTEM ONLINE</span><span class="topbar-group">${escapeHtml(state.group.name)} <span>·</span> ${state.members.length} ATHLETEN</span></div>
+    ${(pages[activeView] || renderDashboard)()}
+    <footer class="workspace-footer"><span>CALISTHENICS HUB</span><span>KEEP MOVING <b>✳</b></span></footer>
+  </main><div id="toast" class="toast" role="status" aria-live="polite"></div></div>`;
+  loadAvatarImages();
+}
+
+function render() {
+  if (!firebaseConfigured) return renderConfigNotice();
+  if (state.loading) return renderLoading();
+  if (!state.user) return renderAuth();
+  if (state.loadError) return renderLoading();
+  if (!state.profile) return renderLoading();
+  if (!state.profile.groupId) return renderGroupChoice();
+  if (!state.group) return renderLoading();
+  renderWorkspace();
+}
+
+async function loadAvatarImages() {
+  const images = [...root.querySelectorAll("img[data-avatar-path]")];
+  await Promise.all(images.map(async (image) => {
+    try {
+      image.src = await getAvatarObjectUrl(image.dataset.avatarPath);
+      image.hidden = false;
+      image.closest(".avatar")?.classList.add("avatar--has-image");
+    } catch (error) {
+      console.warn("Ein Profilbild konnte nicht geladen werden.", error);
+    }
+  }));
+}
+
+function showToast(message, isError = false) {
+  const toast = root.querySelector("#toast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.classList.toggle("toast--error", isError);
+  toast.classList.add("toast--visible");
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toast.classList.remove("toast--visible"), 3600);
+}
+
+function friendlyError(error) {
+  const code = error?.code || "";
+  const messages = {
+    "auth/email-already-in-use": "Für diese E-Mail-Adresse existiert bereits ein Konto.",
+    "auth/invalid-email": "Bitte gib eine gültige E-Mail-Adresse ein.",
+    "auth/invalid-credential": "E-Mail-Adresse oder Passwort ist nicht korrekt.",
+    "auth/weak-password": "Wähle ein Passwort mit mindestens 6 Zeichen.",
+    "auth/network-request-failed": "Keine Verbindung zu Firebase. Prüfe deine Internetverbindung.",
+    "auth/too-many-requests": "Zu viele Versuche. Bitte warte kurz und versuche es erneut.",
+    "permission-denied": "Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Security Rules veröffentlicht sind.",
+    "storage/unauthorized": "Der Bildzugriff wurde durch die Storage Security Rules abgelehnt."
+  };
+  return messages[code] || error?.message || "Die Aktion ist fehlgeschlagen. Bitte versuche es erneut.";
+}
+
+function setFormBusy(form, busy, originalLabel = "") {
+  const button = form.querySelector('button[type="submit"]');
+  if (!button) return;
+  if (busy) {
+    button.disabled = true;
+    button.dataset.originalLabel = button.textContent;
+    button.textContent = "Wird gespeichert …";
+  } else {
+    button.disabled = false;
+    button.textContent = originalLabel || button.dataset.originalLabel || "Speichern";
+  }
+}
+
+async function refreshWorkspace(initialProfile = null) {
+  const profile = initialProfile ?? await getProfile(state.user.uid);
+  state.profile = profile;
+  if (!profile.groupId) {
+    state.group = null;
+    state.members = [];
+    state.invites = [];
+    state.invitesLoaded = false;
+    state.invitesLoadVersion += 1;
+    state.invitesLoading = false;
+    state.invitesError = "";
+    setLoadingProgress(90, "Profil bereit - richte jetzt dein Team ein");
+    return;
+  }
+  if (state.group?.id !== profile.groupId) {
+    state.invites = [];
+    state.invitesLoaded = false;
+    state.invitesLoadVersion += 1;
+    state.invitesLoading = false;
+    state.invitesError = "";
+  }
+  setLoadingProgress(64, "Gruppe und Mitglieder werden geladen");
+  const [group, members] = await Promise.all([
+    getGroup(profile.groupId),
+    getGroupMembers(profile.groupId)
+  ]);
+  state.group = group;
+  state.members = members.map((member) => ({
+    ...member,
+    role: member.uid === group.ownerUid ? "admin" : "member"
+  }));
+  setLoadingProgress(90, "Trainingsbereich ist bereit");
+}
+
+function navigate(view) {
+  state.view = view;
+  state.mobileNavOpen = false;
+  render();
+  if (view === "admin") loadAdminInvites();
+}
+
+async function loadAdminInvites() {
+  if (state.invitesLoaded || state.invitesLoading || !state.group) return;
+  const groupId = state.group.id;
+  const loadVersion = ++state.invitesLoadVersion;
+  state.invitesLoading = true;
+  state.invitesError = "";
+  if (state.view === "admin") render();
+  try {
+    const invites = await getActiveInvites(groupId);
+    if (loadVersion === state.invitesLoadVersion && state.group?.id === groupId) {
+      state.invites = invites;
+      state.invitesLoaded = true;
+    }
+  } catch (error) {
+    console.error("Einladungscodes konnten nicht geladen werden.", error);
+    if (loadVersion === state.invitesLoadVersion && state.group?.id === groupId) {
+      state.invitesError = friendlyError(error);
+    }
+  } finally {
+    if (loadVersion === state.invitesLoadVersion) {
+      state.invitesLoading = false;
+      if (state.view === "admin") render();
+    }
+  }
+}
+
+function attachAuthListener() {
+  subscribeToAuth(async (user) => {
+    const revision = ++authRevision;
+    state.user = user;
+    state.profile = null;
+    state.group = null;
+    state.members = [];
+    state.invites = [];
+    state.invitesLoaded = false;
+    state.invitesLoading = false;
+    state.invitesError = "";
+    state.invitesLoadVersion += 1;
+    state.loadError = "";
+    if (!user) {
+      clearAvatarCache();
+      state.loading = false;
+      render();
+      return;
+    }
+
+    state.loading = true;
+    state.loadingProgress = { percent: 16, label: "Anmeldung wird geprüft" };
+    render();
+    try {
+      const profile = await ensureUserProfile(user);
+      if (revision !== authRevision) return;
+      setLoadingProgress(42, "Trainingsprofil ist bereit");
+      await refreshWorkspace({ uid: user.uid, ...profile });
+    } catch (error) {
+      console.error("Der angemeldete Workspace konnte nicht geladen werden.", error);
+      state.loadError = friendlyError(error);
+    } finally {
+      if (revision === authRevision) {
+        state.loading = false;
+        render();
+      }
+    }
+  });
+}
+
+async function handleSubmit(event) {
+  const form = event.target.closest("form[data-form]");
+  if (!form) return;
+  event.preventDefault();
+  const formType = form.dataset.form;
+  const formData = new FormData(form);
+  setFormBusy(form, true);
+
+  try {
+    if (formType === "register") {
+      await register(
+        String(formData.get("email")).trim(),
+        String(formData.get("password")),
+        String(formData.get("displayName")).trim()
+      );
+      showToast("Dein Konto wurde erstellt. Richte jetzt dein Team ein.");
+    } else if (formType === "login") {
+      await login(String(formData.get("email")).trim(), String(formData.get("password")));
+    } else if (formType === "create-group") {
+      const result = await createGroup(state.user.uid, String(formData.get("groupName")).trim());
+      await refreshWorkspace();
+      state.invites = [{ code: result.inviteCode }];
+      state.invitesLoaded = true;
+      state.view = "admin";
+      render();
+      showToast(`Gruppe erstellt. Dein Einladungscode: ${result.inviteCode}`);
+      return;
+    } else if (formType === "join-group") {
+      await joinGroup(state.user.uid, String(formData.get("inviteCode")));
+      await refreshWorkspace();
+      state.view = "dashboard";
+      render();
+      showToast(`Willkommen bei ${state.group.name}!`);
+      return;
+    } else if (formType === "skills") {
+      const selectedSkills = formData.getAll("skills").map(String);
+      await updateAchievedSkills(state.user.uid, selectedSkills);
+      await refreshWorkspace();
+      render();
+      showToast("Deine Skill-Auswahl und dein Level wurden aktualisiert.");
+      return;
+    } else if (formType === "profile") {
+      const displayName = String(formData.get("displayName")).trim();
+      await updateDisplayName(state.user.uid, displayName);
+      const avatar = form.elements.avatar.files[0];
+      if (avatar) await uploadAvatar(state.user.uid, avatar);
+      await refreshWorkspace();
+      render();
+      showToast("Dein Profil wurde gespeichert.");
+      return;
+    } else if (formType === "group-name") {
+      await renameGroup(state.group.id, String(formData.get("groupName")).trim());
+      await refreshWorkspace();
+      render();
+      showToast("Der Gruppenname wurde aktualisiert.");
+      return;
+    }
+  } catch (error) {
+    console.error(`Aktion "${formType}" ist fehlgeschlagen.`, error);
+    showToast(friendlyError(error), true);
+  } finally {
+    if (form.isConnected) setFormBusy(form, false);
+  }
+}
+
+async function handleClick(event) {
+  const actionButton = event.target.closest("[data-action]");
+  if (!actionButton) return;
+  const { action } = actionButton.dataset;
+
+  if (action === "toggle-auth") {
+    state.authMode = state.authMode === "login" ? "register" : "login";
+    render();
+  } else if (action === "navigate") {
+    event.preventDefault();
+    navigate(actionButton.dataset.view);
+  } else if (action === "toggle-nav") {
+    state.mobileNavOpen = !state.mobileNavOpen;
+    render();
+  } else if (action === "logout") {
+    try {
+      await logout();
+    } catch (error) {
+      console.error("Abmeldung ist fehlgeschlagen.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "refresh") {
+    try {
+      await refreshWorkspace();
+      render();
+      showToast("Deine Gruppendaten sind aktuell.");
+    } catch (error) {
+      console.error("Aktualisieren ist fehlgeschlagen.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "retry-load") {
+    state.loadError = "";
+    state.loading = true;
+    state.loadingProgress = { percent: 16, label: "Anmeldung wird geprüft" };
+    render();
+    try {
+      const profile = await ensureUserProfile(state.user);
+      setLoadingProgress(42, "Trainingsprofil ist bereit");
+      await refreshWorkspace({ uid: state.user.uid, ...profile });
+    } catch (error) {
+      console.error("Erneutes Laden des Workspace ist fehlgeschlagen.", error);
+      state.loadError = friendlyError(error);
+    } finally {
+      state.loading = false;
+      render();
+    }
+  } else if (action === "reset-password") {
+    const email = root.querySelector('input[name="email"]')?.value.trim();
+    if (!email) return showToast("Gib zuerst deine E-Mail-Adresse ein.", true);
+    try {
+      await sendPasswordReset(email);
+      showToast("Falls ein Konto existiert, wurde eine E-Mail zum Zurücksetzen versendet.");
+    } catch (error) {
+      console.error("Passwort-Reset ist fehlgeschlagen.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "reset-password-profile") {
+    try {
+      await sendPasswordReset(state.user.email);
+      showToast("Die E-Mail zum Zurücksetzen des Passworts wurde angefordert.");
+    } catch (error) {
+      console.error("Passwort-Reset ist fehlgeschlagen.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "rotate-invite") {
+    if (!window.confirm("Der aktuelle Einladungscode wird sofort ungültig. Fortfahren?")) return;
+    try {
+      const code = await rotateInvite(state.group.id, state.user.uid);
+      await refreshWorkspace();
+      state.invites = [{ code }];
+      state.invitesLoaded = true;
+      state.invitesError = "";
+      render();
+      showToast(`Neuer Einladungscode: ${code}`);
+    } catch (error) {
+      console.error("Einladungscode konnte nicht erneuert werden.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "load-invites") {
+    await loadAdminInvites();
+  } else if (action === "copy-invite") {
+    try {
+      await navigator.clipboard.writeText(actionButton.dataset.code);
+      showToast("Einladungscode wurde kopiert.");
+    } catch (error) {
+      console.error("Der Code konnte nicht in die Zwischenablage kopiert werden.", error);
+      showToast("Kopieren nicht möglich. Markiere den Code und kopiere ihn manuell.", true);
+    }
+  } else if (action === "remove-member") {
+    const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
+    if (!member || !window.confirm(`${member.displayName} wirklich aus der Gruppe entfernen?`)) return;
+    try {
+      await removeMember(state.group.id, member.uid);
+      await refreshWorkspace();
+      render();
+      showToast(`${member.displayName} wurde aus der Gruppe entfernt.`);
+    } catch (error) {
+      console.error("Mitglied konnte nicht entfernt werden.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "leave-group") {
+    if (!window.confirm(`Möchtest du ${state.group.name} wirklich verlassen?`)) return;
+    try {
+      await leaveGroup(state.group.id, state.user.uid);
+      state.view = "dashboard";
+      await refreshWorkspace();
+      render();
+      showToast("Du hast die Gruppe verlassen.");
+    } catch (error) {
+      console.error("Gruppe konnte nicht verlassen werden.", error);
+      showToast(friendlyError(error), true);
+    }
+  }
+}
+
+root.addEventListener("submit", handleSubmit);
+root.addEventListener("click", handleClick);
+
+if (firebaseConfigured) {
+  attachAuthListener();
+} else {
+  render();
+}

@@ -1,0 +1,28 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profile(uid) {
+      return firestore.get(/databases/(default)/documents/users/$(uid)).data;
+    }
+
+    function canReadAvatar(uid) {
+      return signedIn()
+        && (request.auth.uid == uid
+          || (profile(request.auth.uid).groupId != null
+            && profile(request.auth.uid).groupId == profile(uid).groupId));
+    }
+
+    match /avatars/{uid}/{fileName} {
+      allow read: if canReadAvatar(uid);
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches("image/(jpeg|png|webp)");
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+  }
+}

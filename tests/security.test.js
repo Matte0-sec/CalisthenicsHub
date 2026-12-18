@@ -1,0 +1,202 @@
+import { readFile } from "node:fs/promises";
+import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment
+} from "@firebase/rules-unit-testing";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch
+} from "firebase/firestore";
+import { getBytes, ref, uploadBytes } from "firebase/storage";
+
+const projectId = "demo-calisthenics-hub";
+const ownerUid = "owner-user";
+const memberUid = "member-user";
+const otherUid = "outside-user";
+const groupId = "training-group";
+const validCode = "ABCD2345EFGH";
+let testEnv;
+
+async function createGroup() {
+  const db = testEnv.authenticatedContext(ownerUid).firestore();
+  const batch = writeBatch(db);
+  batch.set(doc(db, "groups", groupId), {
+    name: "Park Athletes",
+    ownerUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+  batch.set(doc(db, "groups", groupId, "members", ownerUid), {
+    role: "admin",
+    joinedAt: serverTimestamp()
+  });
+  batch.update(doc(db, "users", ownerUid), {
+    groupId,
+    updatedAt: serverTimestamp()
+  });
+  batch.set(doc(db, "groupInvites", validCode), {
+    groupId,
+    active: true,
+    createdBy: ownerUid,
+    createdAt: serverTimestamp()
+  });
+  await assertSucceeds(batch.commit());
+}
+
+async function joinWithCode(uid, code) {
+  const db = testEnv.authenticatedContext(uid).firestore();
+  const batch = writeBatch(db);
+  batch.set(doc(db, "users", uid, "joinAttempts", groupId), {
+    inviteCode: code,
+    groupId
+  });
+  batch.set(doc(db, "groups", groupId, "members", uid), {
+    role: "member",
+    joinedAt: serverTimestamp()
+  });
+  batch.update(doc(db, "users", uid), {
+    groupId,
+    updatedAt: serverTimestamp()
+  });
+  return batch.commit();
+}
+
+beforeAll(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId,
+    firestore: { rules: await readFile(new URL("../firestore.rules", import.meta.url), "utf8") },
+    storage: { rules: await readFile(new URL("../storage.rules", import.meta.url), "utf8") }
+  });
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+  await testEnv.clearStorage();
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users", ownerUid), {
+      displayName: "Owner",
+      avatarPath: null,
+      groupId: null,
+      achievedSkillIds: [],
+      lastAchievedSkillId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      skillUpdatedAt: new Date()
+    });
+    await setDoc(doc(db, "users", memberUid), {
+      displayName: "Member",
+      avatarPath: null,
+      groupId: null,
+      achievedSkillIds: [],
+      lastAchievedSkillId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      skillUpdatedAt: new Date()
+    });
+    await setDoc(doc(db, "users", otherUid), {
+      displayName: "Outside",
+      avatarPath: null,
+      groupId: null,
+      achievedSkillIds: [],
+      lastAchievedSkillId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      skillUpdatedAt: new Date()
+    });
+  });
+  await createGroup();
+});
+
+afterAll(async () => {
+  await testEnv.cleanup();
+});
+
+describe("Firestore access rules", () => {
+  it("allows a member to join with a valid code and rejects an invalid code", async () => {
+    await assertSucceeds(joinWithCode(memberUid, validCode));
+
+    await assertFails(joinWithCode(otherUid, "ZZZZZZZZZZZZ"));
+  });
+
+  it("keeps group data isolated and prevents members from changing admin-only group details", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertSucceeds(getDoc(doc(memberDb, "groups", groupId)));
+    await assertSucceeds(getDocs(query(collection(memberDb, "users"), where("groupId", "==", groupId))));
+    await assertFails(updateDoc(doc(memberDb, "groups", groupId), {
+      name: "Hijacked Group",
+      updatedAt: serverTimestamp()
+    }));
+
+    const outsideDb = testEnv.authenticatedContext(otherUid).firestore();
+    await assertFails(getDoc(doc(outsideDb, "groups", groupId)));
+    await assertFails(getDocs(query(collection(outsideDb, "users"), where("groupId", "==", groupId))));
+  });
+
+  it("does not allow a member to promote themselves or remove the group owner", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertFails(updateDoc(doc(memberDb, "groups", groupId, "members", memberUid), {
+      role: "admin"
+    }));
+    await assertFails(updateDoc(doc(memberDb, "users", memberUid), {
+      groupId: "another-group",
+      updatedAt: serverTimestamp()
+    }));
+    await assertFails(deleteDoc(doc(memberDb, "groups", groupId, "members", ownerUid)));
+    await assertFails(getDocs(collection(memberDb, "groupInvites")));
+  });
+
+  it("allows an admin to remove a regular member and clears that member's group link", async () => {
+    await joinWithCode(memberUid, validCode);
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    const batch = writeBatch(ownerDb);
+    batch.delete(doc(ownerDb, "groups", groupId, "members", memberUid));
+    batch.update(doc(ownerDb, "users", memberUid), {
+      groupId: null,
+      updatedAt: serverTimestamp()
+    });
+    await assertSucceeds(batch.commit());
+    const removedMemberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertFails(getDoc(doc(removedMemberDb, "groups", groupId, "members", memberUid)));
+  });
+
+  it("allows admins to rename the group", async () => {
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(updateDoc(doc(ownerDb, "groups", groupId), {
+      name: "New Crew",
+      updatedAt: serverTimestamp()
+    }));
+  });
+});
+
+describe("Storage access rules", () => {
+  it("allows only the avatar owner to upload and keeps avatar reads within the group", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const ownerStorage = testEnv.authenticatedContext(ownerUid).storage();
+    const memberStorage = testEnv.authenticatedContext(memberUid).storage();
+    const outsiderStorage = testEnv.authenticatedContext(otherUid).storage();
+    const avatarPath = `avatars/${ownerUid}/profile.jpg`;
+    const avatarBytes = new Uint8Array([0xff, 0xd8, 0xff]);
+
+    await assertSucceeds(uploadBytes(ref(ownerStorage, avatarPath), avatarBytes, { contentType: "image/jpeg" }));
+    await assertSucceeds(getBytes(ref(memberStorage, avatarPath)));
+    await assertFails(getBytes(ref(outsiderStorage, avatarPath)));
+    await assertFails(uploadBytes(ref(memberStorage, `avatars/${ownerUid}/other.jpg`), avatarBytes, { contentType: "image/jpeg" }));
+  });
+});

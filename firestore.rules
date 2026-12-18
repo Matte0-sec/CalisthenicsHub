@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function memberPath(groupId, uid) {
+      return /databases/$(database)/documents/groups/$(groupId)/members/$(uid);
+    }
+
+    function isMember(groupId, uid) {
+      return signedIn() && exists(memberPath(groupId, uid));
+    }
+
+    function isAdmin(groupId) {
+      return isMember(groupId, request.auth.uid)
+        && get(memberPath(groupId, request.auth.uid)).data.role == "admin";
+    }
+
+    function isMemberAfter(groupId, uid) {
+      return signedIn() && existsAfter(memberPath(groupId, uid));
+    }
+
+    function isAdminAfter(groupId) {
+      return isMemberAfter(groupId, request.auth.uid)
+        && getAfter(memberPath(groupId, request.auth.uid)).data.role == "admin";
+    }
+
+    function validSkills(skills) {
+      return skills is list
+        && skills.size() <= 15
+        && skills.toSet().size() == skills.size()
+        && skills.hasOnly([
+          "push-ups", "pull-ups", "dips", "plank", "l-sit",
+          "muscle-up", "handstand", "handstand-push-up", "front-lever", "back-lever",
+          "planche", "full-front-lever", "human-flag", "victorian", "maltese"
+        ]);
+    }
+
+    function validProfile(data) {
+      return data.keys().hasAll([
+          "displayName", "avatarPath", "groupId", "achievedSkillIds", "lastAchievedSkillId",
+          "createdAt", "updatedAt", "skillUpdatedAt"
+        ])
+        && data.keys().hasOnly([
+          "displayName", "avatarPath", "groupId", "achievedSkillIds", "lastAchievedSkillId",
+          "createdAt", "updatedAt", "skillUpdatedAt"
+        ])
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 24
+        && (data.avatarPath == null
+          || (data.avatarPath is string && data.avatarPath.size() <= 180))
+        && (data.groupId == null || data.groupId is string)
+        && validSkills(data.achievedSkillIds)
+        && (data.lastAchievedSkillId == null
+          || (data.lastAchievedSkillId is string
+            && [
+              "push-ups", "pull-ups", "dips", "plank", "l-sit",
+              "muscle-up", "handstand", "handstand-push-up", "front-lever", "back-lever",
+              "planche", "full-front-lever", "human-flag", "victorian", "maltese"
+            ].hasAny([data.lastAchievedSkillId])))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.skillUpdatedAt is timestamp;
+    }
+
+    function validGroupIdChange(uid) {
+      let oldGroup = resource.data.groupId;
+      let newGroup = request.resource.data.groupId;
+      return newGroup == oldGroup
+        || (newGroup == null && (oldGroup == null || !existsAfter(memberPath(oldGroup, uid))))
+        || (newGroup is string && isMemberAfter(newGroup, uid));
+    }
+
+    function validSelfProfileUpdate(uid) {
+      return signedIn()
+        && request.auth.uid == uid
+        && validProfile(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "displayName", "avatarPath", "groupId", "achievedSkillIds", "lastAchievedSkillId",
+          "updatedAt", "skillUpdatedAt"
+        ])
+        && validGroupIdChange(uid)
+        && (request.resource.data.achievedSkillIds == resource.data.achievedSkillIds
+          ? request.resource.data.skillUpdatedAt == resource.data.skillUpdatedAt
+            && request.resource.data.lastAchievedSkillId == resource.data.lastAchievedSkillId
+          : request.resource.data.skillUpdatedAt == request.time
+            && (request.resource.data.lastAchievedSkillId == null
+              || request.resource.data.achievedSkillIds.hasAny([request.resource.data.lastAchievedSkillId])));
+    }
+
+    function validAdminRemoval(uid) {
+      let groupId = resource.data.groupId;
+      return signedIn()
+        && groupId is string
+        && isAdmin(groupId)
+        && request.resource.data.groupId == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["groupId", "updatedAt"])
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validJoin(groupId, uid) {
+      let attemptPath = /databases/$(database)/documents/users/$(uid)/joinAttempts/$(groupId);
+      return existsAfter(attemptPath)
+        && getAfter(attemptPath).data.groupId == groupId
+        && getAfter(attemptPath).data.inviteCode is string
+        && exists(/databases/$(database)/documents/groupInvites/$(getAfter(attemptPath).data.inviteCode))
+        && get(/databases/$(database)/documents/groupInvites/$(getAfter(attemptPath).data.inviteCode)).data.groupId == groupId
+        && get(/databases/$(database)/documents/groupInvites/$(getAfter(attemptPath).data.inviteCode)).data.active == true
+        && get(/databases/$(database)/documents/users/$(uid)).data.groupId == null
+        && getAfter(/databases/$(database)/documents/users/$(uid)).data.groupId == groupId;
+    }
+
+    match /users/{uid} {
+      allow get, list: if signedIn()
+        && (request.auth.uid == uid
+          || (resource.data.groupId is string && isMember(resource.data.groupId, request.auth.uid)));
+
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && validProfile(request.resource.data)
+        && request.resource.data.groupId == null
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.skillUpdatedAt == request.time
+        && request.resource.data.lastAchievedSkillId == null;
+
+      allow update: if validSelfProfileUpdate(uid) || validAdminRemoval(uid);
+      allow delete: if false;
+
+      match /joinAttempts/{groupId} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow list: if false;
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["inviteCode", "groupId"])
+          && request.resource.data.keys().hasAll(["inviteCode", "groupId"])
+          && request.resource.data.groupId == groupId
+          && request.resource.data.inviteCode is string
+          && request.resource.data.inviteCode.matches("^[A-HJ-NP-Z2-9]{12}$");
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    match /groups/{groupId} {
+      allow get, list: if isMember(groupId, request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(["name", "ownerUid", "createdAt", "updatedAt"])
+        && request.resource.data.keys().hasAll(["name", "ownerUid", "createdAt", "updatedAt"])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.groupId == null
+        && isAdminAfter(groupId)
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.groupId == groupId;
+      allow update: if isAdmin(groupId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["name", "updatedAt"])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow get, list: if isMember(groupId, request.auth.uid);
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["role", "joinedAt"])
+          && request.resource.data.keys().hasAll(["role", "joinedAt"])
+          && request.resource.data.joinedAt == request.time
+          && ((request.resource.data.role == "admin"
+              && getAfter(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid == uid)
+            || (request.resource.data.role == "member" && validJoin(groupId, uid)));
+        allow update: if false;
+        allow delete: if signedIn()
+          && ((request.auth.uid == uid
+              && resource.data.role == "member"
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.groupId == null)
+            || (isAdmin(groupId)
+              && uid != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.groupId == null));
+      }
+    }
+
+    match /groupInvites/{code} {
+      allow get: if signedIn()
+        && (resource.data.active == true || isAdmin(resource.data.groupId));
+      allow list: if signedIn()
+        && resource.data.groupId is string
+        && isAdmin(resource.data.groupId);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(["groupId", "active", "createdBy", "createdAt"])
+        && request.resource.data.keys().hasAll(["groupId", "active", "createdBy", "createdAt"])
+        && request.resource.data.groupId is string
+        && request.resource.data.active == true
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && isAdminAfter(request.resource.data.groupId)
+        && code.matches("^[A-HJ-NP-Z2-9]{12}$");
+      allow update: if isAdmin(resource.data.groupId)
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.active == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["active", "updatedAt"])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
