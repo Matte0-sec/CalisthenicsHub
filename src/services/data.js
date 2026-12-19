@@ -15,6 +15,8 @@ import { db } from "../firebase.js";
 import { SKILL_IDS } from "../data/skills.js";
 
 const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const DELETE_BATCH_SIZE = 10;
+const MEMBER_DELETE_BATCH_SIZE = 5;
 
 function createInviteCode() {
   const random = new Uint8Array(12);
@@ -205,6 +207,41 @@ export async function leaveGroup(groupId, uid) {
   });
   batch.delete(doc(db, "users", uid, "joinAttempts", groupId));
   await batch.commit();
+}
+
+export async function deleteGroup(groupId, uid) {
+  const membershipSnapshot = await getDoc(doc(db, "groups", groupId, "members", uid));
+  if (!membershipSnapshot.exists() || membershipSnapshot.data().role !== "admin") {
+    throw new Error("Nur der Gruppenadmin kann die Gruppe löschen.");
+  }
+
+  const [invites, memberProfiles] = await Promise.all([
+    getDocs(query(collection(db, "groupInvites"), where("groupId", "==", groupId))),
+    getDocs(query(collection(db, "users"), where("groupId", "==", groupId)))
+  ]);
+
+  // Die Regeln begrenzen die Dokumentzugriffe pro Batch, daher in kleinen Paketen löschen.
+  for (let index = 0; index < invites.docs.length; index += DELETE_BATCH_SIZE) {
+    const batch = writeBatch(db);
+    invites.docs.slice(index, index + DELETE_BATCH_SIZE).forEach((invite) => batch.delete(invite.ref));
+    await batch.commit();
+  }
+
+  const otherMembers = memberProfiles.docs.filter((profile) => profile.id !== uid);
+  for (let index = 0; index < otherMembers.length; index += MEMBER_DELETE_BATCH_SIZE) {
+    const batch = writeBatch(db);
+    for (const profile of otherMembers.slice(index, index + MEMBER_DELETE_BATCH_SIZE)) {
+      batch.delete(doc(db, "groups", groupId, "members", profile.id));
+      batch.update(profile.ref, { groupId: null, updatedAt: serverTimestamp() });
+    }
+    await batch.commit();
+  }
+
+  const finalBatch = writeBatch(db);
+  finalBatch.delete(doc(db, "groups", groupId, "members", uid));
+  finalBatch.update(doc(db, "users", uid), { groupId: null, updatedAt: serverTimestamp() });
+  finalBatch.delete(doc(db, "groups", groupId));
+  await finalBatch.commit();
 }
 
 export function profileRefFor(uid) {

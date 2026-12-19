@@ -166,7 +166,9 @@ service cloud.firestore {
         && request.resource.data.name.size() >= 2
         && request.resource.data.name.size() <= 40
         && request.resource.data.updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if isAdmin(groupId)
+        && !existsAfter(memberPath(groupId, request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.groupId == null;
 
       match /members/{uid} {
         allow get, list: if isMember(groupId, request.auth.uid);
@@ -182,6 +184,10 @@ service cloud.firestore {
         allow delete: if signedIn()
           && ((request.auth.uid == uid
               && resource.data.role == "member"
+              && getAfter(/databases/$(database)/documents/users/$(uid)).data.groupId == null)
+            || (request.auth.uid == uid
+              && resource.data.role == "admin"
+              && !existsAfter(/databases/$(database)/documents/groups/$(groupId))
               && getAfter(/databases/$(database)/documents/users/$(uid)).data.groupId == null)
             || (isAdmin(groupId)
               && uid != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
@@ -211,7 +217,9 @@ service cloud.firestore {
         && request.resource.data.active == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["active", "updatedAt"])
         && request.resource.data.updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if signedIn()
+        && resource.data.groupId is string
+        && isAdmin(resource.data.groupId);
     }
   }
 }

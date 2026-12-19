@@ -476,6 +476,8 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .invite-code-row code { color: var(--green); font-size: 13px; letter-spacing: .13em; }
 .rotate-invite { margin-top: 15px; }
 .admin-members { grid-column: 1 / -1; }
+.admin-danger { grid-column: 1 / -1; border-color: #4d2a33; }
+.admin-danger > .muted { margin: -7px 0 15px; font-size: 11px; }
 .admin-members .panel-heading { margin-bottom: 9px; }
 .admin-member-row { display: flex; min-height: 55px; align-items: center; gap: 10px; border-top: 1px solid var(--line-soft); }
 .admin-member-row .member-role { margin-left: auto; }

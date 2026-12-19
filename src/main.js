@@ -2,6 +2,7 @@ import { firebaseConfigured } from "./firebase.js";
 import { ensureUserProfile, login, logout, register, sendPasswordReset, subscribeToAuth } from "./services/auth.js";
 import {
   createGroup,
+  deleteGroup,
   getActiveInvites,
   getGroup,
   getGroupMembers,
@@ -394,6 +395,9 @@ function renderAdmin() {
       <article class="panel admin-panel admin-members"><div class="panel-heading"><div><p class="eyebrow">GRUPPENZUGANG</p><h2>Mitglieder verwalten</h2></div><span class="toolbar-count">${removable.length} ENTFERNBAR</span></div>
         <div class="admin-member-list">${state.members.map((member) => `<div class="admin-member-row">${avatarMarkup(member, "small")}<span class="member-copy"><strong>${escapeHtml(member.displayName)}</strong><small>${member.uid === state.group.ownerUid ? "GRÜNDER · NICHT ENTFERNBAR" : member.uid === state.user.uid ? "DU · ADMIN" : member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span>${member.uid !== state.group.ownerUid && member.uid !== state.user.uid ? `<button class="text-button danger-button" type="button" data-action="remove-member" data-uid="${escapeHtml(member.uid)}">Entfernen</button>` : `<span class="member-role">${member.uid === state.group.ownerUid ? "OWNER" : "DU"}</span>`}</div>`).join("") || `<p class="empty-note">Keine Gruppenmitglieder.</p>`}</div>
       </article>
+      <article class="panel admin-panel admin-danger"><p class="eyebrow">GEFAHRENBEREICH</p><h2>Gruppe löschen</h2><p class="muted">Löscht die Gruppe, alle Einladungscodes und entfernt alle Mitglieder. Profile und Skills bleiben erhalten. Das kann nicht rückgängig gemacht werden.</p>
+        <button class="button button--danger" type="button" data-action="delete-group">Gruppe endgültig löschen</button>
+      </article>
     </div>
   </section>`;
 }
@@ -405,7 +409,7 @@ function renderSettings() {
     <div class="page-heading"><div><p class="eyebrow">KONTO <span class="heading-slash">/</span> PREFERENCES</p><h1>Einstellungen<span class="heading-dot">.</span></h1><p class="muted">Verwalte dein Konto und deine Gruppenmitgliedschaft.</p></div></div>
     <div class="settings-grid">
       <article class="panel settings-card"><p class="eyebrow">KONTO</p><h2>Dein Zugang</h2><div class="settings-line"><span>E-Mail-Adresse</span><strong>${escapeHtml(state.user.email || "Nicht verfügbar")}</strong></div><div class="settings-line"><span>Benutzername</span><strong>${escapeHtml(state.profile.displayName)}</strong></div><div class="settings-line"><span>Firebase-Nutzer-ID</span><code>${escapeHtml(state.user.uid)}</code></div><button class="button button--secondary" type="button" data-action="reset-password-profile">Passwort-Reset senden</button></article>
-      <article class="panel settings-card"><p class="eyebrow">DEINE COMMUNITY</p><h2>${escapeHtml(state.group.name)}</h2><p class="muted">${state.members.length} Mitglieder · ${isAdmin ? "Du bist Admin." : "Du bist Mitglied."}</p>${isAdmin ? `<p class="settings-note">Der Gruppenersteller kann seine Gruppe in dieser Version nicht verlassen.</p>` : `<button class="button button--danger" type="button" data-action="leave-group">Gruppe verlassen</button>`}</article>
+      <article class="panel settings-card"><p class="eyebrow">DEINE COMMUNITY</p><h2>${escapeHtml(state.group.name)}</h2><p class="muted">${state.members.length} Mitglieder · ${isAdmin ? "Du bist Admin." : "Du bist Mitglied."}</p>${isAdmin ? `<p class="settings-note">Als Gruppenersteller kannst du die Gruppe nicht verlassen, aber unter Gruppenverwaltung komplett löschen.</p>` : `<button class="button button--danger" type="button" data-action="leave-group">Gruppe verlassen</button>`}</article>
       <article class="panel settings-card settings-about"><p class="eyebrow">CALISTHENICS HUB</p><h2>Trainiere mit Plan.</h2><p class="muted">Deine Skills werden selbst eingeschätzt und bestimmen dein Level über Schwierigkeitspunkte. Die Rangliste zeigt den Fortschritt deiner Gruppe.</p><span class="version-mark">CH <small>01.00</small></span></article>
     </div>
   </section>`;
@@ -767,6 +771,24 @@ async function handleClick(event) {
     } catch (error) {
       console.error("Mitglied konnte nicht entfernt werden.", error);
       showToast(friendlyError(error), true);
+    }
+  } else if (action === "delete-group") {
+    const groupName = state.group.name;
+    const answer = window.prompt(`Die Gruppe "${groupName}" wird für alle Mitglieder endgültig gelöscht. Gib zur Bestätigung den Gruppennamen ein:`);
+    if (answer === null) return;
+    if (answer.trim() !== groupName) return showToast("Der eingegebene Name stimmt nicht überein. Die Gruppe wurde nicht gelöscht.", true);
+    actionButton.disabled = true;
+    try {
+      await deleteGroup(state.group.id, state.user.uid);
+      state.view = "dashboard";
+      await refreshWorkspace();
+      render();
+      showToast(`Die Gruppe ${groupName} wurde gelöscht.`);
+    } catch (error) {
+      console.error("Gruppe konnte nicht gelöscht werden.", error);
+      actionButton.disabled = false;
+      showToast(friendlyError(error), true);
+      refreshWorkspace().then(render).catch(() => {});
     }
   } else if (action === "leave-group") {
     if (!window.confirm(`Möchtest du ${state.group.name} wirklich verlassen?`)) return;

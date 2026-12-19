@@ -182,6 +182,34 @@ describe("Firestore access rules", () => {
       updatedAt: serverTimestamp()
     }));
   });
+
+  it("allows the admin to delete the whole group but nobody else", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertFails(deleteDoc(doc(memberDb, "groups", groupId)));
+    await assertFails(deleteDoc(doc(memberDb, "groupInvites", validCode)));
+
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertFails(deleteDoc(doc(ownerDb, "groups", groupId)));
+
+    const removeMemberBatch = writeBatch(ownerDb);
+    removeMemberBatch.delete(doc(ownerDb, "groups", groupId, "members", memberUid));
+    removeMemberBatch.update(doc(ownerDb, "users", memberUid), { groupId: null, updatedAt: serverTimestamp() });
+    await assertSucceeds(removeMemberBatch.commit());
+    await assertSucceeds(deleteDoc(doc(ownerDb, "groupInvites", validCode)));
+
+    const finalBatch = writeBatch(ownerDb);
+    finalBatch.delete(doc(ownerDb, "groups", groupId, "members", ownerUid));
+    finalBatch.update(doc(ownerDb, "users", ownerUid), { groupId: null, updatedAt: serverTimestamp() });
+    finalBatch.delete(doc(ownerDb, "groups", groupId));
+    await assertSucceeds(finalBatch.commit());
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const snapshot = await getDoc(doc(context.firestore(), "groups", groupId));
+      if (snapshot.exists()) throw new Error("Die Gruppe wurde nicht gelöscht.");
+    });
+  });
 });
 
 describe("Storage access rules", () => {
