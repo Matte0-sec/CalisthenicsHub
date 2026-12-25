@@ -409,6 +409,8 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .weekly-plan-head strong { color: #dde6df; font-size: 12px; }
 .weekly-plan-card ul { margin: 0; padding-left: 16px; display: grid; gap: 6px; color: #c6d1c8; font-size: 10px; }
 .weekly-plan-card li::marker { color: var(--green); }
+.weekly-exercise-list li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.weekly-exercise-list li strong { color: var(--green); font: 9px var(--mono); letter-spacing: .03em; white-space: nowrap; }
 
 /* Leaderboard */
 .leaderboard-panel { overflow: hidden; }

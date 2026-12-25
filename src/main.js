@@ -57,13 +57,73 @@ const LEVEL_WEEKLY_PLANS = [
     title: "Basis-Wochenplan",
     goal: "Technik festigen, Grundkraft aufbauen und die Belastung sauber vertragen.",
     days: [
-      { day: "Montag", focus: "Push Basics", blocks: ["10 Min Warm-up", "30 Min Push-Übungen", "10 Min Core"] },
-      { day: "Dienstag", focus: "Pull Basics", blocks: ["10 Min Warm-up", "30 Min Pull-Übungen", "10 Min Schulterpflege"] },
-      { day: "Mittwoch", focus: "Regeneration", blocks: ["30 Min Mobility", "20 Min Spaziergang", "Leichtes Stretching"] },
-      { day: "Donnerstag", focus: "Beine & Core", blocks: ["10 Min Warm-up", "30 Min Beine", "10 Min Core"] },
-      { day: "Freitag", focus: "Skill Grundlagen", blocks: ["Wrist Prep", "L-Sit/Balance Basics", "Cooldown"] },
-      { day: "Samstag", focus: "Leichter Ganzkörper", blocks: ["25 Min Technikzirkel", "15 Min Mobility"] },
-      { day: "Sonntag", focus: "Ruhe", blocks: ["Aktive Erholung", "Spaziergang", "Optional: 10 Min Stretching"] }
+      {
+        day: "Montag",
+        focus: "Push Basics",
+        exercises: [
+          { name: "Push-ups", volume: "4x8-12" },
+          { name: "Dips (assistiert falls nötig)", volume: "3x6-10" },
+          { name: "Pike Push-ups", volume: "3x8-10" },
+          { name: "Plank", volume: "3x40-60s" }
+        ]
+      },
+      {
+        day: "Dienstag",
+        focus: "Pull Basics",
+        exercises: [
+          { name: "Pull-ups (Band falls nötig)", volume: "4x5-8" },
+          { name: "Australian Rows", volume: "3x10-12" },
+          { name: "Dead Hang", volume: "3x30-45s" },
+          { name: "Scapula Pull-ups", volume: "3x8-10" }
+        ]
+      },
+      {
+        day: "Mittwoch",
+        focus: "Regeneration",
+        exercises: [
+          { name: "Mobility Flow", volume: "30 Min" },
+          { name: "Leichtes Cardio", volume: "20 Min" },
+          { name: "Ganzkörper Stretching", volume: "10 Min" }
+        ]
+      },
+      {
+        day: "Donnerstag",
+        focus: "Beine & Core",
+        exercises: [
+          { name: "Bodyweight Squats", volume: "4x15" },
+          { name: "Walking Lunges", volume: "3x12 je Seite" },
+          { name: "Glute Bridge", volume: "3x15" },
+          { name: "Hollow Hold", volume: "3x25-40s" }
+        ]
+      },
+      {
+        day: "Freitag",
+        focus: "Skill Grundlagen",
+        exercises: [
+          { name: "Frogstand Hold", volume: "5x15-30s" },
+          { name: "L-Sit Tuck Hold", volume: "5x10-20s" },
+          { name: "Handstand an der Wand", volume: "6x20-30s" },
+          { name: "Wrist Prep", volume: "8 Min" }
+        ]
+      },
+      {
+        day: "Samstag",
+        focus: "Leichter Ganzkörper",
+        exercises: [
+          { name: "Push-ups", volume: "3x10" },
+          { name: "Rows", volume: "3x10" },
+          { name: "Air Squats", volume: "3x15" },
+          { name: "Mobility Cooldown", volume: "15 Min" }
+        ]
+      },
+      {
+        day: "Sonntag",
+        focus: "Ruhe",
+        exercises: [
+          { name: "Spaziergang", volume: "30-45 Min" },
+          { name: "Optional Stretching", volume: "10 Min" }
+        ]
+      }
     ]
   },
   {
@@ -71,13 +131,73 @@ const LEVEL_WEEKLY_PLANS = [
     title: "Fortgeschrittenen-Wochenplan",
     goal: "Kraft und Skill-Kontrolle zusammenführen, Volumen kontrolliert steigern.",
     days: [
-      { day: "Montag", focus: "Push Strength", blocks: ["10 Min Warm-up", "40 Min Push (Dips/HSPU Progression)", "10 Min Core"] },
-      { day: "Dienstag", focus: "Pull Strength", blocks: ["10 Min Warm-up", "40 Min Pull (Pull-up/Muscle-up Progression)", "10 Min Scapula Work"] },
-      { day: "Mittwoch", focus: "Aktive Regeneration", blocks: ["30 Min Mobility", "20 Min lockeres Cardio", "Schulter/Hüfte"] },
-      { day: "Donnerstag", focus: "Legs & Power", blocks: ["10 Min Warm-up", "35 Min Beine", "15 Min Explosivität"] },
-      { day: "Freitag", focus: "Skill Session", blocks: ["Handstand Prep", "Lever Progressionen", "Cooldown"] },
-      { day: "Samstag", focus: "Conditioning", blocks: ["30 Min Zirkel", "15 Min Core-Finisher", "Ausrollen"] },
-      { day: "Sonntag", focus: "Ruhe", blocks: ["Erholung", "Optional Mobility", "Schlaf/Food Fokus"] }
+      {
+        day: "Montag",
+        focus: "Push Strength",
+        exercises: [
+          { name: "Dips", volume: "5x6-10" },
+          { name: "Pseudo Planche Push-ups", volume: "4x6-10" },
+          { name: "Handstand Push-up Progression", volume: "5x3-6" },
+          { name: "L-Sit", volume: "5x15-25s" }
+        ]
+      },
+      {
+        day: "Dienstag",
+        focus: "Pull Strength",
+        exercises: [
+          { name: "Pull-ups", volume: "5x6-10" },
+          { name: "Explosive Pull-ups", volume: "4x3-6" },
+          { name: "Front Lever Tuck/Advanced Tuck", volume: "5x8-15s" },
+          { name: "Scapula Retraction Rows", volume: "3x10-12" }
+        ]
+      },
+      {
+        day: "Mittwoch",
+        focus: "Aktive Regeneration",
+        exercises: [
+          { name: "Mobility Session", volume: "30 Min" },
+          { name: "Zone-2 Cardio", volume: "20-30 Min" },
+          { name: "Schulter-Prehab", volume: "3x12-15" }
+        ]
+      },
+      {
+        day: "Donnerstag",
+        focus: "Legs & Power",
+        exercises: [
+          { name: "Bulgarian Split Squat", volume: "4x8-10 je Seite" },
+          { name: "Jump Squats", volume: "4x10" },
+          { name: "Nordic Curl (assistiert)", volume: "3x5-8" },
+          { name: "Hanging Knee Raises", volume: "4x10-12" }
+        ]
+      },
+      {
+        day: "Freitag",
+        focus: "Skill Session",
+        exercises: [
+          { name: "Freier Handstand", volume: "20 Min Praxis" },
+          { name: "Back Lever Progression", volume: "5x8-12s" },
+          { name: "Muscle-up Technik", volume: "6x2-4" },
+          { name: "Wrist + Shoulder Cooldown", volume: "10 Min" }
+        ]
+      },
+      {
+        day: "Samstag",
+        focus: "Conditioning",
+        exercises: [
+          { name: "EMOM Zirkel", volume: "20 Min" },
+          { name: "Burpees", volume: "4x12" },
+          { name: "Mountain Climbers", volume: "4x30s" },
+          { name: "Plank to Push-up", volume: "3x12" }
+        ]
+      },
+      {
+        day: "Sonntag",
+        focus: "Ruhe",
+        exercises: [
+          { name: "Spaziergang", volume: "30-60 Min" },
+          { name: "Mobility", volume: "10-15 Min" }
+        ]
+      }
     ]
   },
   {
@@ -85,13 +205,73 @@ const LEVEL_WEEKLY_PLANS = [
     title: "Elite-Wochenplan",
     goal: "High-Skill-Leistung maximieren und Regeneration aktiv steuern.",
     days: [
-      { day: "Montag", focus: "Max Push", blocks: ["Joint Prep", "Planche/HSPU Fokus", "Accessory Push"] },
-      { day: "Dienstag", focus: "Max Pull", blocks: ["Scapula Prep", "Front/Back Lever Fokus", "Accessory Pull"] },
-      { day: "Mittwoch", focus: "Recovery Protocol", blocks: ["Mobility Session", "Zone-2 Cardio", "Soft Tissue Work"] },
-      { day: "Donnerstag", focus: "Lower Body Power", blocks: ["Warm-up", "Plyos + Strength", "Core Stability"] },
-      { day: "Freitag", focus: "Skill Peak", blocks: ["Handstand/Press", "90-Degree/Transitions", "Line Work"] },
-      { day: "Samstag", focus: "Mixed Performance", blocks: ["Complexes", "Conditioning", "Cooldown + Breath Work"] },
-      { day: "Sonntag", focus: "Ruhe", blocks: ["Komplette Erholung", "Optional Walk", "Nächste Woche planen"] }
+      {
+        day: "Montag",
+        focus: "Max Push",
+        exercises: [
+          { name: "Planche Progression Holds", volume: "6x8-12s" },
+          { name: "Handstand Push-ups", volume: "6x3-6" },
+          { name: "Weighted Dips", volume: "5x5-8" },
+          { name: "Maltese Lean", volume: "4x8-12s" }
+        ]
+      },
+      {
+        day: "Dienstag",
+        focus: "Max Pull",
+        exercises: [
+          { name: "Weighted Pull-ups", volume: "5x4-6" },
+          { name: "Front Lever Full/Tuck", volume: "6x8-12s" },
+          { name: "Back Lever Full", volume: "5x8-12s" },
+          { name: "Muscle-up Clean Reps", volume: "6x2-3" }
+        ]
+      },
+      {
+        day: "Mittwoch",
+        focus: "Recovery Protocol",
+        exercises: [
+          { name: "Mobility Session", volume: "35 Min" },
+          { name: "Zone-2 Cardio", volume: "30 Min" },
+          { name: "Soft Tissue Work", volume: "15 Min" }
+        ]
+      },
+      {
+        day: "Donnerstag",
+        focus: "Lower Body Power",
+        exercises: [
+          { name: "Pistol Squats", volume: "5x5 je Seite" },
+          { name: "Box Jumps", volume: "5x6" },
+          { name: "Nordic Ham Curls", volume: "4x5-6" },
+          { name: "Dragon Flag", volume: "4x5-8" }
+        ]
+      },
+      {
+        day: "Freitag",
+        focus: "Skill Peak",
+        exercises: [
+          { name: "L-Sit to Handstand", volume: "6x2-4" },
+          { name: "90 Degree Push-up", volume: "5x2-4" },
+          { name: "Freier Handstand (Line Drills)", volume: "20 Min" },
+          { name: "Elbow Lever", volume: "5x10-20s" }
+        ]
+      },
+      {
+        day: "Samstag",
+        focus: "Mixed Performance",
+        exercises: [
+          { name: "Complex Circuit", volume: "5 Runden" },
+          { name: "Sprints oder Assault Bike", volume: "10x20s" },
+          { name: "Core Finisher", volume: "12 Min" },
+          { name: "Cooldown + Breath Work", volume: "10 Min" }
+        ]
+      },
+      {
+        day: "Sonntag",
+        focus: "Ruhe",
+        exercises: [
+          { name: "Komplette Erholung", volume: "-" },
+          { name: "Optional Spaziergang", volume: "20-40 Min" }
+        ]
+      }
     ]
   }
 ];
@@ -377,7 +557,7 @@ function renderWeeklyPlan() {
   return `<section class="page-content">
     <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> WOCHENPLAN</p><h1>Wochenplan<span class="heading-dot">.</span></h1><p class="muted">Dein Plan passt sich automatisch an dein aktuelles Level an.</p></div><div class="weekly-level-chip">${badgeMarkup(state.profile.achievedSkillIds, true)}<span>Level ${level.level}</span></div></div>
     <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(plan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(plan.goal)}</p></article>
-    <div class="weekly-plan-grid">${plan.days.map((item) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><strong>${escapeHtml(item.focus)}</strong></div><ul>${item.blocks.map((block) => `<li>${escapeHtml(block)}</li>`).join("")}</ul></article>`).join("")}</div>
+    <div class="weekly-plan-grid">${plan.days.map((item) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><strong>${escapeHtml(item.focus)}</strong></div><ul class="weekly-exercise-list">${item.exercises.map((exercise) => `<li><span>${escapeHtml(exercise.name)}</span><strong>${escapeHtml(exercise.volume)}</strong></li>`).join("")}</ul></article>`).join("")}</div>
   </section>`;
 }
 
