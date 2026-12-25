@@ -149,7 +149,7 @@ function renderAuth() {
         <p class="eyebrow"><span class="live-dot"></span> DEIN TEAM. DEIN FORTSCHRITT.</p>
         <h1>Stärker werden.<br><span>Zusammen.</span></h1>
         <p>Tracke deine Skills, feiere Fortschritte und wachse mit deiner Calisthenics-Community.</p>
-        <div class="auth-stats"><div><strong>15</strong><span>Skills</span></div><i></i><div><strong>7</strong><span>Level</span></div><i></i><div><strong>1</strong><span>Team</span></div></div>
+        <div class="auth-stats"><div><strong>${SKILLS.length}</strong><span>Skills</span></div><i></i><div><strong>7</strong><span>Level</span></div><i></i><div><strong>1</strong><span>Team</span></div></div>
       </div>
       <div class="auth-footer"><span>BUILT FOR MOVEMENT</span><span>01 — 07</span></div>
     </section>
@@ -332,7 +332,7 @@ function renderLeaderboard() {
           <span class="leaderboard-rank leaderboard-rank--${index + 1}">${String(index + 1).padStart(2, "0")}</span>
           <span class="leaderboard-athlete">${avatarMarkup(member, "small")}<span><strong>${escapeHtml(member.displayName)}${member.uid === state.user.uid ? `<small class="you-label">DU</small>` : ""}</strong><small>${member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span></span>
           <span class="leaderboard-level">${badgeMarkup(member.achievedSkillIds, true)}<span>${escapeHtml(level.name)}</span></span>
-          <span class="leaderboard-skill-count">${(member.achievedSkillIds || []).length}<small> / 15</small></span>
+          <span class="leaderboard-skill-count">${(member.achievedSkillIds || []).length}<small> / ${SKILLS.length}</small></span>
           <span class="leaderboard-points">${level.points}<small> PTS</small></span>
         </div>`;
       }).join("") || `<p class="empty-note">Noch keine Ranglistendaten vorhanden.</p>`}
