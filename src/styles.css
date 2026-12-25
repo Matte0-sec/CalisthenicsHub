@@ -397,6 +397,19 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .skills-save-bar { position: sticky; bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-top: 26px; padding: 13px 15px; border: 1px solid #354135; border-radius: 10px; background: rgb(17 22 19 / 95%); backdrop-filter: blur(12px); }
 .skills-save-bar p { margin: 0; color: var(--muted); font-size: 10px; }
 
+/* Weekly plan */
+.weekly-level-chip { display: inline-flex; align-items: center; gap: 8px; color: #d3ddd4; font: 10px var(--mono); }
+.weekly-level-chip > span { color: var(--muted); }
+.weekly-plan-summary { margin-bottom: 12px; }
+.weekly-plan-summary h2 { margin: 6px 0 8px; font-size: 18px; }
+.weekly-plan-summary p { margin: 0; color: var(--muted); font-size: 11px; }
+.weekly-plan-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.weekly-plan-card { padding: 14px; }
+.weekly-plan-head { display: grid; gap: 6px; margin-bottom: 9px; }
+.weekly-plan-head strong { color: #dde6df; font-size: 12px; }
+.weekly-plan-card ul { margin: 0; padding-left: 16px; display: grid; gap: 6px; color: #c6d1c8; font-size: 10px; }
+.weekly-plan-card li::marker { color: var(--green); }
+
 /* Leaderboard */
 .leaderboard-panel { overflow: hidden; }
 .leaderboard-head, .leaderboard-row { display: grid; grid-template-columns: 70px minmax(180px, 1.5fr) minmax(140px, 1fr) 100px 100px; align-items: center; gap: 12px; }
@@ -496,6 +509,7 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
   .main-area { padding: 0 25px; }
   .member-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .skill-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .weekly-plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .leaderboard-head, .leaderboard-row { grid-template-columns: 50px minmax(150px, 1.4fr) minmax(120px, 1fr) 75px 75px; gap: 8px; }
 }
 
@@ -543,6 +557,7 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
   .member-grid { grid-template-columns: 1fr; }
   .member-card { padding: 14px; }
   .skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .weekly-plan-grid { grid-template-columns: 1fr; }
   .skill-card { min-height: 155px; padding: 11px; }
   .skills-save-bar { bottom: 8px; align-items: flex-start; flex-direction: column; }
   .skills-save-bar .button { width: 100%; }

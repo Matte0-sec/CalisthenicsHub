@@ -45,10 +45,60 @@ const navigation = [
   ["dashboard", "⌂", "Dashboard"],
   ["members", "◉", "Mitglieder"],
   ["skills", "✦", "Skills"],
+  ["weekly-plan", "▦", "Wochenplan"],
   ["leaderboard", "↗", "Rangliste"],
   ["profile", "◎", "Mein Profil"],
   ["settings", "⚙", "Einstellungen"]
 ];
+
+const LEVEL_WEEKLY_PLANS = [
+  {
+    maxLevel: 2,
+    title: "Basis-Wochenplan",
+    goal: "Technik festigen, Grundkraft aufbauen und die Belastung sauber vertragen.",
+    days: [
+      { day: "Montag", focus: "Push Basics", blocks: ["10 Min Warm-up", "30 Min Push-Übungen", "10 Min Core"] },
+      { day: "Dienstag", focus: "Pull Basics", blocks: ["10 Min Warm-up", "30 Min Pull-Übungen", "10 Min Schulterpflege"] },
+      { day: "Mittwoch", focus: "Regeneration", blocks: ["30 Min Mobility", "20 Min Spaziergang", "Leichtes Stretching"] },
+      { day: "Donnerstag", focus: "Beine & Core", blocks: ["10 Min Warm-up", "30 Min Beine", "10 Min Core"] },
+      { day: "Freitag", focus: "Skill Grundlagen", blocks: ["Wrist Prep", "L-Sit/Balance Basics", "Cooldown"] },
+      { day: "Samstag", focus: "Leichter Ganzkörper", blocks: ["25 Min Technikzirkel", "15 Min Mobility"] },
+      { day: "Sonntag", focus: "Ruhe", blocks: ["Aktive Erholung", "Spaziergang", "Optional: 10 Min Stretching"] }
+    ]
+  },
+  {
+    maxLevel: 4,
+    title: "Fortgeschrittenen-Wochenplan",
+    goal: "Kraft und Skill-Kontrolle zusammenführen, Volumen kontrolliert steigern.",
+    days: [
+      { day: "Montag", focus: "Push Strength", blocks: ["10 Min Warm-up", "40 Min Push (Dips/HSPU Progression)", "10 Min Core"] },
+      { day: "Dienstag", focus: "Pull Strength", blocks: ["10 Min Warm-up", "40 Min Pull (Pull-up/Muscle-up Progression)", "10 Min Scapula Work"] },
+      { day: "Mittwoch", focus: "Aktive Regeneration", blocks: ["30 Min Mobility", "20 Min lockeres Cardio", "Schulter/Hüfte"] },
+      { day: "Donnerstag", focus: "Legs & Power", blocks: ["10 Min Warm-up", "35 Min Beine", "15 Min Explosivität"] },
+      { day: "Freitag", focus: "Skill Session", blocks: ["Handstand Prep", "Lever Progressionen", "Cooldown"] },
+      { day: "Samstag", focus: "Conditioning", blocks: ["30 Min Zirkel", "15 Min Core-Finisher", "Ausrollen"] },
+      { day: "Sonntag", focus: "Ruhe", blocks: ["Erholung", "Optional Mobility", "Schlaf/Food Fokus"] }
+    ]
+  },
+  {
+    maxLevel: 7,
+    title: "Elite-Wochenplan",
+    goal: "High-Skill-Leistung maximieren und Regeneration aktiv steuern.",
+    days: [
+      { day: "Montag", focus: "Max Push", blocks: ["Joint Prep", "Planche/HSPU Fokus", "Accessory Push"] },
+      { day: "Dienstag", focus: "Max Pull", blocks: ["Scapula Prep", "Front/Back Lever Fokus", "Accessory Pull"] },
+      { day: "Mittwoch", focus: "Recovery Protocol", blocks: ["Mobility Session", "Zone-2 Cardio", "Soft Tissue Work"] },
+      { day: "Donnerstag", focus: "Lower Body Power", blocks: ["Warm-up", "Plyos + Strength", "Core Stability"] },
+      { day: "Freitag", focus: "Skill Peak", blocks: ["Handstand/Press", "90-Degree/Transitions", "Line Work"] },
+      { day: "Samstag", focus: "Mixed Performance", blocks: ["Complexes", "Conditioning", "Cooldown + Breath Work"] },
+      { day: "Sonntag", focus: "Ruhe", blocks: ["Komplette Erholung", "Optional Walk", "Nächste Woche planen"] }
+    ]
+  }
+];
+
+function getWeeklyPlan(levelNumber) {
+  return LEVEL_WEEKLY_PLANS.find((plan) => levelNumber <= plan.maxLevel) || LEVEL_WEEKLY_PLANS[LEVEL_WEEKLY_PLANS.length - 1];
+}
 
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -321,6 +371,16 @@ function renderSkills() {
   </section>`;
 }
 
+function renderWeeklyPlan() {
+  const level = getLevel(state.profile.achievedSkillIds);
+  const plan = getWeeklyPlan(level.level);
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> WOCHENPLAN</p><h1>Wochenplan<span class="heading-dot">.</span></h1><p class="muted">Dein Plan passt sich automatisch an dein aktuelles Level an.</p></div><div class="weekly-level-chip">${badgeMarkup(state.profile.achievedSkillIds, true)}<span>Level ${level.level}</span></div></div>
+    <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(plan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(plan.goal)}</p></article>
+    <div class="weekly-plan-grid">${plan.days.map((item) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><strong>${escapeHtml(item.focus)}</strong></div><ul>${item.blocks.map((block) => `<li>${escapeHtml(block)}</li>`).join("")}</ul></article>`).join("")}</div>
+  </section>`;
+}
+
 function renderLeaderboard() {
   const ranked = getSortedMembers();
   return `<section class="page-content">
@@ -420,6 +480,7 @@ function renderWorkspace() {
     dashboard: renderDashboard,
     members: renderMembers,
     skills: renderSkills,
+    "weekly-plan": renderWeeklyPlan,
     leaderboard: renderLeaderboard,
     profile: renderProfile,
     settings: renderSettings,
