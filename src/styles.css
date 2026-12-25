@@ -383,11 +383,13 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .skill-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .skill-card { position: relative; display: flex; min-height: 160px; flex-direction: column; align-items: flex-start; padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: #111613; cursor: pointer; transition: background .2s, border-color .2s, transform .2s; }
 .skill-card:hover { border-color: #4a5a4d; background: #151c17; transform: translateY(-2px); }
-.skill-card--achieved { border-color: #637b4e; background: linear-gradient(145deg, #182019, #121713); }
+.skill-card--achieved,
+.skill-card:has(input:checked) { border-color: #637b4e; background: linear-gradient(145deg, #182019, #121713); }
 .skill-card input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .skill-card:focus-within { outline: 2px solid var(--green); outline-offset: 3px; }
 .skill-check { position: absolute; top: 12px; right: 12px; display: grid; width: 17px; height: 17px; place-items: center; border: 1px solid #38443b; border-radius: 5px; color: transparent; font-size: 10px; }
-.skill-card--achieved .skill-check { border-color: var(--green); background: var(--green); color: #10150e; }
+.skill-card--achieved .skill-check,
+.skill-card input:checked ~ .skill-check { border-color: var(--green); background: var(--green); color: #10150e; }
 .skill-symbol { display: grid; width: 32px; height: 32px; place-items: center; margin-bottom: 13px; border: 1px solid #313d34; border-radius: 8px; color: var(--green); font-size: 17px; }
 .skill-card-title { margin-bottom: 6px; color: #e5ebe6; font: 600 11px var(--display); }
 .skill-card-description { color: var(--muted); font-size: 9px; line-height: 1.5; }
