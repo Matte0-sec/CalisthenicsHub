@@ -51,7 +51,7 @@ export async function updateAvatarPath(uid, avatarPath) {
   });
 }
 
-export async function updateAchievedSkills(uid, skillIds) {
+async function updateSkillsForUser(uid, skillIds) {
   const achievedSkillIds = requireValidSkillIds(skillIds);
   const currentProfile = await getProfile(uid);
   const previousSkills = currentProfile.achievedSkillIds || [];
@@ -65,6 +65,14 @@ export async function updateAchievedSkills(uid, skillIds) {
     skillUpdatedAt: serverTimestamp(),
     updatedAt: serverTimestamp()
   });
+}
+
+export async function updateAchievedSkills(uid, skillIds) {
+  await updateSkillsForUser(uid, skillIds);
+}
+
+export async function updateMemberAchievedSkills(memberUid, skillIds) {
+  await updateSkillsForUser(memberUid, skillIds);
 }
 
 export async function createGroup(uid, groupName) {

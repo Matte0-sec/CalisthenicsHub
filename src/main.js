@@ -13,6 +13,7 @@ import {
   renameGroup,
   rotateInvite,
   updateAchievedSkills,
+  updateMemberAchievedSkills,
   updateDisplayName
 } from "./services/data.js";
 import { clearAvatarCache, getAvatarObjectUrl, uploadAvatar } from "./services/avatars.js";
@@ -36,7 +37,8 @@ const state = {
   loading: true,
   loadingProgress: { percent: 0, label: "Anwendung wird gestartet" },
   loadError: "",
-  mobileNavOpen: false
+  mobileNavOpen: false,
+  adminSkillTargetUid: null
 };
 let authRevision = 0;
 let toastTimer;
@@ -63,8 +65,8 @@ const LEVEL_WEEKLY_PLANS = [
         exercises: [
           { name: "Push-ups", volume: "4x8-12" },
           { name: "Dips (assistiert falls nötig)", volume: "3x6-10" },
-          { name: "Pike Push-ups", volume: "3x8-10" },
-          { name: "Plank", volume: "3x40-60s" }
+          { name: "Pike Push-ups", volume: "3x5-8" },
+          { name: "Plank", volume: "3x60-90s" }
         ]
       },
       {
@@ -82,7 +84,6 @@ const LEVEL_WEEKLY_PLANS = [
         focus: "Regeneration",
         exercises: [
           { name: "Mobility Flow", volume: "30 Min" },
-          { name: "Leichtes Cardio", volume: "20 Min" },
           { name: "Ganzkörper Stretching", volume: "10 Min" }
         ]
       },
@@ -90,8 +91,8 @@ const LEVEL_WEEKLY_PLANS = [
         day: "Donnerstag",
         focus: "Beine & Core",
         exercises: [
-          { name: "Bodyweight Squats", volume: "4x15" },
-          { name: "Walking Lunges", volume: "3x12 je Seite" },
+          { name: "Explosive Squats", volume: "3x15" },
+          { name: "Ausfallschritte", volume: "3x12 je Seite" },
           { name: "Glute Bridge", volume: "3x15" },
           { name: "Hollow Hold", volume: "3x25-40s" }
         ]
@@ -611,6 +612,8 @@ function renderProfile() {
 function renderAdmin() {
   const activeInvite = state.invites[0];
   const removable = getSortedMembers().filter((member) => member.uid !== state.user.uid && member.uid !== state.group.ownerUid);
+  const editableMembers = getSortedMembers().filter((member) => member.uid !== state.user.uid);
+  const skillTarget = editableMembers.find((member) => member.uid === state.adminSkillTargetUid) || editableMembers[0] || null;
   const inviteContent = state.invitesLoading
     ? `<p class="empty-note">Einladungscode wird geladen …</p>`
     : state.invitesError
@@ -633,8 +636,27 @@ function renderAdmin() {
         <button class="text-button rotate-invite" type="button" data-action="rotate-invite">↻ Einladungscode erneuern</button>
       </article>
       <article class="panel admin-panel admin-members"><div class="panel-heading"><div><p class="eyebrow">GRUPPENZUGANG</p><h2>Mitglieder verwalten</h2></div><span class="toolbar-count">${removable.length} ENTFERNBAR</span></div>
-        <div class="admin-member-list">${state.members.map((member) => `<div class="admin-member-row">${avatarMarkup(member, "small")}<span class="member-copy"><strong>${escapeHtml(member.displayName)}</strong><small>${member.uid === state.group.ownerUid ? "GRÜNDER · NICHT ENTFERNBAR" : member.uid === state.user.uid ? "DU · ADMIN" : member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span>${member.uid !== state.group.ownerUid && member.uid !== state.user.uid ? `<button class="text-button danger-button" type="button" data-action="remove-member" data-uid="${escapeHtml(member.uid)}">Entfernen</button>` : `<span class="member-role">${member.uid === state.group.ownerUid ? "OWNER" : "DU"}</span>`}</div>`).join("") || `<p class="empty-note">Keine Gruppenmitglieder.</p>`}</div>
+        <div class="admin-member-list">${state.members.map((member) => `<div class="admin-member-row">${avatarMarkup(member, "small")}<span class="member-copy"><strong>${escapeHtml(member.displayName)}</strong><small>${member.uid === state.group.ownerUid ? "GRÜNDER · NICHT ENTFERNBAR" : member.uid === state.user.uid ? "DU · ADMIN" : member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span>${member.uid !== state.user.uid ? `<div class="admin-member-actions"><button class="text-button" type="button" data-action="edit-member-skills" data-uid="${escapeHtml(member.uid)}">Skills bearbeiten</button>${member.uid !== state.group.ownerUid ? `<button class="text-button danger-button" type="button" data-action="remove-member" data-uid="${escapeHtml(member.uid)}">Entfernen</button>` : ""}</div>` : `<span class="member-role">DU</span>`}</div>`).join("") || `<p class="empty-note">Keine Gruppenmitglieder.</p>`}</div>
       </article>
+      ${skillTarget ? `<article class="panel admin-panel admin-skill-editor"><div class="panel-heading"><div><p class="eyebrow">SKILL-VERWALTUNG</p><h2>${escapeHtml(skillTarget.displayName)}</h2></div><span class="toolbar-count">${(skillTarget.achievedSkillIds || []).length}/${SKILLS.length}</span></div>
+        <form data-form="admin-member-skills">
+          <input type="hidden" name="memberUid" value="${escapeHtml(skillTarget.uid)}">
+          ${SKILL_CATEGORIES.map((category, categoryIndex) => {
+            const memberSkills = new Set(skillTarget.achievedSkillIds || []);
+            const categorySkills = SKILLS.filter((skill) => skill.category === category);
+            return `<section class="skill-category">
+              <div class="category-heading"><div><span class="category-index">0${categoryIndex + 1}</span><div><p class="eyebrow">SCHWIERIGKEITSSTUFE</p><h2>${category}</h2></div></div><span class="category-points">${categorySkills.filter((skill) => memberSkills.has(skill.id)).length}/${categorySkills.length}</span></div>
+              <div class="skill-grid">${categorySkills.map((skill) => `<label class="skill-card${memberSkills.has(skill.id) ? " skill-card--achieved" : ""}">
+                <input type="checkbox" name="skills" value="${skill.id}" ${memberSkills.has(skill.id) ? "checked" : ""}>
+                <span class="skill-check" aria-hidden="true">✓</span><span class="skill-symbol" aria-hidden="true">${skill.icon}</span>
+                <span class="skill-card-title">${escapeHtml(skill.name)}</span><span class="skill-card-description">${escapeHtml(skill.description)}</span>
+                <span class="skill-weight">${skill.weight} ${skill.weight === 1 ? "PUNKT" : "PUNKTE"}</span>
+              </label>`).join("")}</div>
+            </section>`;
+          }).join("")}
+          <div class="skills-save-bar"><p>Diese Änderung aktualisiert das Profil und Level des Mitglieds.</p><button class="button button--primary" type="submit">Mitglieds-Skills speichern <span aria-hidden="true">→</span></button></div>
+        </form>
+      </article>` : ""}
       <article class="panel admin-panel admin-danger"><p class="eyebrow">GEFAHRENBEREICH</p><h2>Gruppe löschen</h2><p class="muted">Löscht die Gruppe, alle Einladungscodes und entfernt alle Mitglieder. Profile und Skills bleiben erhalten. Das kann nicht rückgängig gemacht werden.</p>
         <button class="button button--danger" type="button" data-action="delete-group">Gruppe endgültig löschen</button>
       </article>
@@ -772,6 +794,9 @@ async function refreshWorkspace(initialProfile = null) {
     ...member,
     role: member.uid === group.ownerUid ? "admin" : "member"
   }));
+  if (state.adminSkillTargetUid && !state.members.some((member) => member.uid === state.adminSkillTargetUid)) {
+    state.adminSkillTargetUid = null;
+  }
   setLoadingProgress(90, "Trainingsbereich ist bereit");
 }
 
@@ -889,6 +914,18 @@ async function handleSubmit(event) {
       render();
       showToast("Deine Skill-Auswahl und dein Level wurden aktualisiert.");
       return;
+    } else if (formType === "admin-member-skills") {
+      const memberUid = String(formData.get("memberUid") || "");
+      if (!memberUid || memberUid === state.user.uid) throw new Error("Bitte wähle ein Mitglied aus.");
+      const selectedSkills = formData.getAll("skills").map(String);
+      await updateMemberAchievedSkills(memberUid, selectedSkills);
+      state.adminSkillTargetUid = memberUid;
+      await refreshWorkspace();
+      state.view = "admin";
+      render();
+      const member = state.members.find((entry) => entry.uid === memberUid);
+      showToast(`Skills von ${member?.displayName || "dem Mitglied"} wurden aktualisiert.`);
+      return;
     } else if (formType === "profile") {
       const displayName = String(formData.get("displayName")).trim();
       await updateDisplayName(state.user.uid, displayName);
@@ -1001,6 +1038,12 @@ async function handleClick(event) {
       console.error("Der Code konnte nicht in die Zwischenablage kopiert werden.", error);
       showToast("Kopieren nicht möglich. Markiere den Code und kopiere ihn manuell.", true);
     }
+  } else if (action === "edit-member-skills") {
+    const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
+    if (!member || member.uid === state.user.uid) return;
+    state.adminSkillTargetUid = member.uid;
+    state.view = "admin";
+    render();
   } else if (action === "remove-member") {
     const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
     if (!member || !window.confirm(`${member.displayName} wirklich aus der Gruppe entfernen?`)) return;

@@ -497,7 +497,9 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .admin-danger > .muted { margin: -7px 0 15px; font-size: 11px; }
 .admin-members .panel-heading { margin-bottom: 9px; }
 .admin-member-row { display: flex; min-height: 55px; align-items: center; gap: 10px; border-top: 1px solid var(--line-soft); }
+.admin-member-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .admin-member-row .member-role { margin-left: auto; }
+.admin-skill-editor .skill-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .danger-button { color: #ff8c9f; }
 .danger-button:hover { color: #ffb1be; }
 
@@ -511,6 +513,7 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
   .main-area { padding: 0 25px; }
   .member-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .skill-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .admin-skill-editor .skill-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .weekly-plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .leaderboard-head, .leaderboard-row { grid-template-columns: 50px minmax(150px, 1.4fr) minmax(120px, 1fr) 75px 75px; gap: 8px; }
 }
@@ -559,6 +562,8 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
   .member-grid { grid-template-columns: 1fr; }
   .member-card { padding: 14px; }
   .skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .admin-member-actions { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .admin-skill-editor .skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .weekly-plan-grid { grid-template-columns: 1fr; }
   .skill-card { min-height: 155px; padding: 11px; }
   .skills-save-bar { bottom: 8px; align-items: flex-start; flex-direction: column; }

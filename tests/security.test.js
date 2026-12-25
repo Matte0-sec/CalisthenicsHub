@@ -161,6 +161,26 @@ describe("Firestore access rules", () => {
     await assertFails(getDocs(collection(memberDb, "groupInvites")));
   });
 
+  it("allows admins to update skills of other members but blocks non-admin cross-user updates", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(updateDoc(doc(ownerDb, "users", memberUid), {
+      achievedSkillIds: ["push-ups", "frogstand", "handstand"],
+      lastAchievedSkillId: "handstand",
+      skillUpdatedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertFails(updateDoc(doc(memberDb, "users", ownerUid), {
+      achievedSkillIds: ["push-ups"],
+      lastAchievedSkillId: "push-ups",
+      skillUpdatedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
+  });
+
   it("allows an admin to remove a regular member and clears that member's group link", async () => {
     await joinWithCode(memberUid, validCode);
     const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();

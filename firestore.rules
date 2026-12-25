@@ -103,6 +103,26 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    function validAdminSkillUpdate(uid) {
+      let groupId = resource.data.groupId;
+      return signedIn()
+        && uid != request.auth.uid
+        && groupId is string
+        && isAdmin(groupId)
+        && request.resource.data.groupId == resource.data.groupId
+        && request.resource.data.displayName == resource.data.displayName
+        && request.resource.data.avatarPath == resource.data.avatarPath
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.skillUpdatedAt == request.time
+        && validSkills(request.resource.data.achievedSkillIds)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "achievedSkillIds", "lastAchievedSkillId", "updatedAt", "skillUpdatedAt"
+        ])
+        && (request.resource.data.lastAchievedSkillId == null
+          || request.resource.data.achievedSkillIds.hasAny([request.resource.data.lastAchievedSkillId]));
+    }
+
     function validJoin(groupId, uid) {
       let attemptPath = /databases/$(database)/documents/users/$(uid)/joinAttempts/$(groupId);
       return existsAfter(attemptPath)
@@ -129,7 +149,7 @@ service cloud.firestore {
         && request.resource.data.skillUpdatedAt == request.time
         && request.resource.data.lastAchievedSkillId == null;
 
-      allow update: if validSelfProfileUpdate(uid) || validAdminRemoval(uid);
+      allow update: if validSelfProfileUpdate(uid) || validAdminRemoval(uid) || validAdminSkillUpdate(uid);
       allow delete: if false;
 
       match /joinAttempts/{groupId} {
