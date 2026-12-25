@@ -1,6 +1,7 @@
 {
   "projects": {
-    "default": "cali-80920"
+    "default": "cali-80920",
+    "prod": "cali-80920"
   },
   "targets": {},
   "etags": {}
