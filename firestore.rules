@@ -29,12 +29,12 @@ service cloud.firestore {
 
     function validSkills(skills) {
       return skills is list
-        && skills.size() <= 15
+        && skills.size() <= 19
         && skills.toSet().size() == skills.size()
         && skills.hasOnly([
-          "push-ups", "pull-ups", "dips", "plank", "l-sit",
-          "muscle-up", "handstand", "handstand-push-up", "front-lever", "back-lever",
-          "planche", "full-front-lever", "human-flag", "victorian", "maltese"
+          "push-ups", "pull-ups", "dips", "plank", "l-sit", "frogstand",
+          "muscle-up", "handstand", "handstand-push-up", "l-sit-to-handstand", "front-lever", "back-lever", "elbow-lever",
+          "planche", "90-degree", "full-front-lever", "human-flag", "victorian", "maltese"
         ]);
     }
 
@@ -57,9 +57,9 @@ service cloud.firestore {
         && (data.lastAchievedSkillId == null
           || (data.lastAchievedSkillId is string
             && [
-              "push-ups", "pull-ups", "dips", "plank", "l-sit",
-              "muscle-up", "handstand", "handstand-push-up", "front-lever", "back-lever",
-              "planche", "full-front-lever", "human-flag", "victorian", "maltese"
+              "push-ups", "pull-ups", "dips", "plank", "l-sit", "frogstand",
+              "muscle-up", "handstand", "handstand-push-up", "l-sit-to-handstand", "front-lever", "back-lever", "elbow-lever",
+              "planche", "90-degree", "full-front-lever", "human-flag", "victorian", "maltese"
             ].hasAny([data.lastAchievedSkillId])))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
