@@ -16,7 +16,7 @@ import {
   updateDisplayName
 } from "./services/data.js";
 import { clearAvatarCache, getAvatarObjectUrl, uploadAvatar } from "./services/avatars.js";
-import { SKILLS, SKILL_BY_ID } from "./data/skills.js";
+import { SKILLS, SKILL_CATEGORIES, SKILL_BY_ID } from "./data/skills.js";
 import { getLevel } from "./lib/levels.js";
 import "./styles.css";
 
@@ -44,55 +44,10 @@ let toastTimer;
 const navigation = [
   ["dashboard", "⌂", "Dashboard"],
   ["members", "◉", "Mitglieder"],
-  ["skills", "✦", "Wochenplan"],
+  ["skills", "✦", "Skills"],
   ["leaderboard", "↗", "Rangliste"],
   ["profile", "◎", "Mein Profil"],
   ["settings", "⚙", "Einstellungen"]
-];
-
-const WEEKLY_TRAINING_PLAN = [
-  {
-    day: "Montag",
-    focus: "Push & Core",
-    intensity: "Mittel",
-    blocks: ["10 Min Warm-up", "40 Min Push-Fokus", "15 Min Core + Cool-down"]
-  },
-  {
-    day: "Dienstag",
-    focus: "Pull Technik",
-    intensity: "Mittel",
-    blocks: ["10 Min Mobilität", "35 Min Pull-Progressionen", "15 Min Schulterpflege"]
-  },
-  {
-    day: "Mittwoch",
-    focus: "Aktive Regeneration",
-    intensity: "Leicht",
-    blocks: ["30 Min Mobility Flow", "20 Min Spaziergang/Cardio", "10 Min Stretching"]
-  },
-  {
-    day: "Donnerstag",
-    focus: "Beine & Explosivität",
-    intensity: "Mittel",
-    blocks: ["10 Min Warm-up", "35 Min Leg Session", "15 Min Sprungkraft + Core"]
-  },
-  {
-    day: "Freitag",
-    focus: "Skill Session",
-    intensity: "Hoch",
-    blocks: ["10 Min Handgelenk/Schulter Prep", "40 Min Skill-Training", "10 Min Cool-down"]
-  },
-  {
-    day: "Samstag",
-    focus: "Conditioning",
-    intensity: "Mittel",
-    blocks: ["10 Min Warm-up", "30 Min Zirkel", "20 Min Technik-Feinschliff"]
-  },
-  {
-    day: "Sonntag",
-    focus: "Ruhe",
-    intensity: "Leicht",
-    blocks: ["Erholung", "Spaziergang", "Optional: 15 Min Mobility"]
-  }
 ];
 
 function escapeHtml(value = "") {
@@ -291,7 +246,7 @@ function renderDashboard() {
         <p class="progress-caption">${escapeHtml(nextLevelText)}</p>
       </article>
       <article class="panel skill-summary-panel">
-        <div class="panel-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND</p><h2>Skills erreicht</h2></div><button class="text-button" type="button" data-action="navigate" data-view="skills">Wochenplan öffnen <span aria-hidden="true">→</span></button></div>
+        <div class="panel-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND</p><h2>Skills erreicht</h2></div><button class="text-button" type="button" data-action="navigate" data-view="skills">Alle Skills <span aria-hidden="true">→</span></button></div>
         <div class="skill-count"><strong>${achieved.length.toString().padStart(2, "0")}</strong><span>von ${SKILLS.length}<small> katalogisierten Skills</small></span></div>
         <div class="mini-skill-list">${achieved.length
           ? achieved.slice(0, 5).map((id) => {
@@ -301,7 +256,7 @@ function renderDashboard() {
           : `<p class="empty-note">Markiere in deiner Skill-Übersicht, was du bereits beherrschst.</p>`}
           ${achieved.length > 5 ? `<span class="mini-skill mini-skill--more">+${achieved.length - 5}</span>` : ""}
         </div>
-        <button class="button button--secondary button--small" type="button" data-action="navigate" data-view="skills">Zum Wochenplan</button>
+        <button class="button button--secondary button--small" type="button" data-action="navigate" data-view="skills">Skills aktualisieren</button>
       </article>
       <article class="panel leaderboard-preview">
         <div class="panel-heading"><div><p class="eyebrow">TEAM-PERFORMANCE</p><h2>Top Athleten</h2></div><button class="text-button" type="button" data-action="navigate" data-view="leaderboard">Rangliste <span aria-hidden="true">→</span></button></div>
@@ -344,14 +299,25 @@ function renderMembers() {
 }
 
 function renderSkills() {
+  const achieved = new Set(state.profile.achievedSkillIds || []);
   return `<section class="page-content">
-    <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> WOCHENPLAN</p><h1>Wochenplan<span class="heading-dot">.</span></h1><p class="muted">Trainiere strukturiert über 7 Tage mit Fokus, Intensität und klaren Blöcken pro Einheit.</p></div></div>
-    <div class="weekly-plan-grid">${WEEKLY_TRAINING_PLAN.map((dayPlan) => `<article class="panel weekly-day-card">
-      <div class="weekly-day-head"><p class="eyebrow">${escapeHtml(dayPlan.day)}</p><span class="weekly-intensity">${escapeHtml(dayPlan.intensity)}</span></div>
-      <h2>${escapeHtml(dayPlan.focus)}</h2>
-      <ul>${dayPlan.blocks.map((block) => `<li>${escapeHtml(block)}</li>`).join("")}</ul>
-    </article>`).join("")}</div>
-    <article class="panel weekly-plan-note"><p><strong>Hinweis:</strong> Passe Volumen und Intensität jede Woche leicht an dein aktuelles Energielevel und deine Regeneration an.</p></article>
+    <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> SKILL-BIBLIOTHEK</p><h1>Skills<span class="heading-dot">.</span></h1><p class="muted">Markiere selbst, welche Skills du bereits sicher beherrschst. Deine Auswahl bestimmt dein Level.</p></div><div class="skill-total"><strong>${achieved.size}</strong><span>ERREICHT</span></div></div>
+    <form data-form="skills">
+      ${SKILL_CATEGORIES.map((category, categoryIndex) => {
+        const categorySkills = SKILLS.filter((skill) => skill.category === category);
+        const categoryPoints = categorySkills.filter((skill) => achieved.has(skill.id)).reduce((sum, skill) => sum + skill.weight, 0);
+        return `<section class="skill-category">
+          <div class="category-heading"><div><span class="category-index">0${categoryIndex + 1}</span><div><p class="eyebrow">SCHWIERIGKEITSSTUFE</p><h2>${category}</h2></div></div><span class="category-points">${categorySkills.filter((skill) => achieved.has(skill.id)).length}/${categorySkills.length} <small>· ${categoryPoints} PTS</small></span></div>
+          <div class="skill-grid">${categorySkills.map((skill) => `<label class="skill-card${achieved.has(skill.id) ? " skill-card--achieved" : ""}">
+            <input type="checkbox" name="skills" value="${skill.id}" ${achieved.has(skill.id) ? "checked" : ""}>
+            <span class="skill-check" aria-hidden="true">✓</span><span class="skill-symbol" aria-hidden="true">${skill.icon}</span>
+            <span class="skill-card-title">${escapeHtml(skill.name)}</span><span class="skill-card-description">${escapeHtml(skill.description)}</span>
+            <span class="skill-weight">${skill.weight} ${skill.weight === 1 ? "PUNKT" : "PUNKTE"}</span>
+          </label>`).join("")}</div>
+        </section>`;
+      }).join("")}
+      <div class="skills-save-bar"><p>Deine Auswahl wird mit deinem Profil und der Gruppenrangliste synchronisiert.</p><button class="button button--primary" type="submit">Auswahl speichern <span aria-hidden="true">→</span></button></div>
+    </form>
   </section>`;
 }
 
@@ -394,7 +360,7 @@ function renderProfile() {
             <button class="button button--primary" type="submit">Änderungen speichern <span aria-hidden="true">→</span></button>
           </form>
         </article>
-        <article class="panel profile-skills"><div class="panel-heading"><div><p class="eyebrow">DEINE ERFOLGE</p><h2>Erreichte Skills</h2></div><button class="text-button" type="button" data-action="navigate" data-view="skills">Wochenplan →</button></div>
+        <article class="panel profile-skills"><div class="panel-heading"><div><p class="eyebrow">DEINE ERFOLGE</p><h2>Erreichte Skills</h2></div><button class="text-button" type="button" data-action="navigate" data-view="skills">Bearbeiten →</button></div>
           <div class="profile-skill-list">${attainedSkills.length ? attainedSkills.map((skill) => `<span class="profile-skill-chip"><span>${skill.icon}</span>${escapeHtml(skill.name)}</span>`).join("") : `<p class="empty-note">Noch keine Skills markiert.</p>`}</div>
         </article>
       </div>
