@@ -805,8 +805,17 @@ async function handleClick(event) {
   }
 }
 
+function handleChange(event) {
+  const skillCheckbox = event.target.closest('input[name="skills"]');
+  if (!skillCheckbox) return;
+  const skillCard = skillCheckbox.closest(".skill-card");
+  if (!skillCard) return;
+  skillCard.classList.toggle("skill-card--achieved", skillCheckbox.checked);
+}
+
 root.addEventListener("submit", handleSubmit);
 root.addEventListener("click", handleClick);
+root.addEventListener("change", handleChange);
 
 if (firebaseConfigured) {
   attachAuthListener();
