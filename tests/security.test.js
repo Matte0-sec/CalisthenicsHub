@@ -45,10 +45,6 @@ function sampleChatMessage(senderUid, senderName) {
     senderUid,
     senderName,
     text: "Starkes Training heute!",
-    mediaPath: null,
-    mediaKind: null,
-    mediaMimeType: null,
-    mediaFileName: null,
     createdAt: serverTimestamp()
   };
 }
@@ -310,20 +306,5 @@ describe("Storage access rules", () => {
     await assertSucceeds(getBytes(ref(memberStorage, avatarPath)));
     await assertFails(getBytes(ref(outsiderStorage, avatarPath)));
     await assertFails(uploadBytes(ref(memberStorage, `avatars/${ownerUid}/other.jpg`), avatarBytes, { contentType: "image/jpeg" }));
-  });
-
-  it("allows group chat media upload for members and blocks outsiders", async () => {
-    await joinWithCode(memberUid, validCode);
-
-    const ownerStorage = testEnv.authenticatedContext(ownerUid).storage();
-    const memberStorage = testEnv.authenticatedContext(memberUid).storage();
-    const outsiderStorage = testEnv.authenticatedContext(otherUid).storage();
-    const videoBytes = new Uint8Array([0x00, 0x00, 0x00, 0x20]);
-    const chatMediaPath = `groupChatMedia/${groupId}/${ownerUid}/session.mp4`;
-
-    await assertSucceeds(uploadBytes(ref(ownerStorage, chatMediaPath), videoBytes, { contentType: "video/mp4" }));
-    await assertSucceeds(getBytes(ref(memberStorage, chatMediaPath)));
-    await assertFails(getBytes(ref(outsiderStorage, chatMediaPath)));
-    await assertFails(uploadBytes(ref(memberStorage, `groupChatMedia/${groupId}/${ownerUid}/hijack.mp4`), videoBytes, { contentType: "video/mp4" }));
   });
 });

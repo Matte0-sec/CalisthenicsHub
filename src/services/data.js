@@ -135,31 +135,15 @@ export async function resetUserWeeklyPlan(uid) {
 
 function normalizeChatPayload(payload = {}) {
   const text = String(payload.text || "").trim();
-  const mediaPath = payload.mediaPath ? String(payload.mediaPath).trim() : null;
-  const mediaKind = payload.mediaKind ? String(payload.mediaKind).trim() : null;
-  const mediaMimeType = payload.mediaMimeType ? String(payload.mediaMimeType).trim() : null;
-  const mediaFileName = payload.mediaFileName ? String(payload.mediaFileName).trim() : null;
 
-  if (!text && !mediaPath) {
-    throw new Error("Sende eine Nachricht oder wähle eine Datei aus.");
+  if (!text) {
+    throw new Error("Sende eine Nachricht.");
   }
   if (text.length > MAX_CHAT_TEXT_LENGTH) {
     throw new Error(`Nachrichten dürfen maximal ${MAX_CHAT_TEXT_LENGTH} Zeichen lang sein.`);
   }
-  if (mediaPath && !mediaKind) {
-    throw new Error("Die Datei konnte nicht gesendet werden.");
-  }
-  if (mediaKind && mediaKind !== "image" && mediaKind !== "video") {
-    throw new Error("Unbekannter Medientyp in der Chatnachricht.");
-  }
 
-  return {
-    text,
-    mediaPath,
-    mediaKind,
-    mediaMimeType,
-    mediaFileName
-  };
+  return { text };
 }
 
 export function subscribeToGroupChat(groupId, onMessages, onError) {
@@ -194,10 +178,6 @@ export async function sendGroupChatMessage(groupId, sender, payload) {
     senderUid,
     senderName,
     text: message.text,
-    mediaPath: message.mediaPath,
-    mediaKind: message.mediaKind,
-    mediaMimeType: message.mediaMimeType,
-    mediaFileName: message.mediaFileName,
     createdAt: serverTimestamp()
   });
 }

@@ -22,7 +22,6 @@ import {
   updateDisplayName
 } from "./services/data.js";
 import { clearAvatarCache, getAvatarObjectUrl, uploadAvatar } from "./services/avatars.js";
-import { clearGroupChatMediaCache, getGroupChatMediaUrl, uploadGroupChatMedia } from "./services/chat-media.js";
 import { SKILLS, SKILL_CATEGORIES, SKILL_BY_ID } from "./data/skills.js";
 import { getLevel } from "./lib/levels.js";
 import "./styles.css";
@@ -748,10 +747,7 @@ function renderChatMessage(message) {
   const isOwn = message.senderUid === state.user.uid;
   const sender = state.members.find((member) => member.uid === message.senderUid);
   const senderName = sender?.displayName || message.senderName || "Athlet";
-  const mediaPath = message.mediaPath ? escapeHtml(message.mediaPath) : "";
   const hasText = Boolean(message.text);
-  const hasImage = message.mediaKind === "image" && mediaPath;
-  const hasVideo = message.mediaKind === "video" && mediaPath;
 
   return `<article class="chat-message${isOwn ? " chat-message--own" : ""}">
     <header class="chat-message-head">
@@ -759,15 +755,12 @@ function renderChatMessage(message) {
       <time>${escapeHtml(formatDateTime(message.createdAt))}</time>
     </header>
     ${hasText ? `<p class="chat-message-text">${escapeHtml(message.text)}</p>` : ""}
-    ${hasImage ? `<img class="chat-media chat-media--image" data-chat-media-path="${mediaPath}" alt="Geteiltes Bild von ${escapeHtml(senderName)}" hidden>` : ""}
-    ${hasVideo ? `<video class="chat-media chat-media--video" data-chat-media-path="${mediaPath}" controls preload="metadata" hidden></video>` : ""}
-    ${message.mediaFileName ? `<small class="chat-media-name">${escapeHtml(message.mediaFileName)}</small>` : ""}
   </article>`;
 }
 
 function renderGroupChat() {
   return `<section class="page-content">
-    <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> GRUPPENCHAT</p><h1>Gruppenchat<span class="heading-dot">.</span></h1><p class="muted">Tauscht euch über Training aus und teilt Fotos oder Videos.</p></div></div>
+    <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> GRUPPENCHAT</p><h1>Gruppenchat<span class="heading-dot">.</span></h1><p class="muted">Tauscht euch über Training im Team aus.</p></div></div>
     <div class="chat-layout">
       <article class="panel chat-messages" aria-live="polite">
         ${state.chatLoading ? `<p class="empty-note">Chat wird geladen …</p>` : ""}
@@ -778,9 +771,6 @@ function renderGroupChat() {
       <form class="panel chat-compose" data-form="group-chat-message">
         <label class="field-label">Nachricht
           <textarea class="text-input chat-textarea" name="message" maxlength="600" placeholder="Schreib etwas an deine Gruppe …"></textarea>
-        </label>
-        <label class="field-label">Foto oder Video (optional)
-          <input class="file-input" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
         </label>
         <button class="button button--primary" type="submit">Senden <span aria-hidden="true">→</span></button>
       </form>
@@ -951,7 +941,6 @@ function renderWorkspace() {
     <footer class="workspace-footer"><span>CALISTHENICS HUB</span><span>KEEP MOVING <b>✳</b></span></footer>
   </main><div id="toast" class="toast" role="status" aria-live="polite"></div></div>`;
   loadAvatarImages();
-  loadChatMedia();
 }
 
 function render() {
@@ -974,21 +963,6 @@ async function loadAvatarImages() {
       image.closest(".avatar")?.classList.add("avatar--has-image");
     } catch (error) {
       console.warn("Ein Profilbild konnte nicht geladen werden.", error);
-    }
-
-    async function loadChatMedia() {
-      const mediaElements = [...root.querySelectorAll("[data-chat-media-path]")];
-      await Promise.all(mediaElements.map(async (element) => {
-        try {
-          const path = element.dataset.chatMediaPath;
-          const url = await getGroupChatMediaUrl(path);
-          if (!url) return;
-          element.src = url;
-          element.hidden = false;
-        } catch (error) {
-          console.warn("Chat-Medien konnten nicht geladen werden.", error);
-        }
-      }));
     }
   }));
 }
@@ -1217,7 +1191,6 @@ function attachAuthListener() {
     state.chatError = "";
     if (!user) {
       clearAvatarCache();
-      clearGroupChatMediaCache();
       state.loading = false;
       render();
       return;
@@ -1329,21 +1302,11 @@ async function handleSubmit(event) {
       return;
     } else if (formType === "group-chat-message") {
       const text = String(formData.get("message") || "").trim();
-      const mediaInput = form.querySelector('input[name="media"]');
-      const mediaFile = mediaInput?.files?.[0] || null;
-      let media = null;
-      if (mediaFile) {
-        media = await uploadGroupChatMedia(state.group.id, state.user.uid, mediaFile);
-      }
       await sendGroupChatMessage(state.group.id, {
         uid: state.user.uid,
         displayName: state.profile.displayName
       }, {
-        text,
-        mediaPath: media?.path || null,
-        mediaKind: media?.kind || null,
-        mediaMimeType: media?.mimeType || null,
-        mediaFileName: media?.fileName || null
+        text
       });
       form.reset();
       return;
