@@ -340,7 +340,7 @@ function renderWeeklyPlanDayCard(item, dayIndex) {
 
 function readWeeklyPlanFromForm(form, basePlan) {
   const formData = new FormData(form);
-  return basePlan.days.map((day, dayIndex) => ({
+  const days = basePlan.days.map((day, dayIndex) => ({
     day: day.day,
     focus: String(formData.get(`focus-${dayIndex}`) || "").trim(),
     exercises: [...form.querySelectorAll(`.weekly-exercise-list[data-day-index="${dayIndex}"] .weekly-exercise-row`)].map((row) => ({
@@ -348,6 +348,10 @@ function readWeeklyPlanFromForm(form, basePlan) {
       volume: String(row.querySelector(".weekly-exercise-volume")?.value || "").trim()
     })).filter((exercise) => exercise.name && exercise.volume)
   }));
+  if (days.some((day) => !day.exercises.length)) {
+    throw new Error("Jeder Trainingstag braucht mindestens eine Übung.");
+  }
+  return days;
 }
 
 function escapeHtml(value = "") {
