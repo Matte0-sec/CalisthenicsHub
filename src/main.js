@@ -42,7 +42,12 @@ const state = {
   loadError: "",
   mobileNavOpen: false,
   adminSkillTargetUid: null,
-  weeklyPlanOverride: null
+  weeklyPlanOverride: null,
+  adminWeeklyPlanTargetUid: null,
+  adminWeeklyPlanOverride: null,
+  adminWeeklyPlanLoading: false,
+  adminWeeklyPlanError: "",
+  adminWeeklyPlanLoadVersion: 0
 };
 let authRevision = 0;
 let toastTimer;
@@ -299,9 +304,8 @@ function cloneWeeklyPlan(plan) {
   };
 }
 
-function getRenderedWeeklyPlan(levelNumber) {
+function applyWeeklyPlanOverride(levelNumber, override) {
   const defaultPlan = cloneWeeklyPlan(getWeeklyPlan(levelNumber));
-  const override = state.weeklyPlanOverride;
   if (!override || override.planId !== defaultPlan.id || !Array.isArray(override.days) || override.days.length !== defaultPlan.days.length) {
     return defaultPlan;
   }
@@ -318,6 +322,10 @@ function getRenderedWeeklyPlan(levelNumber) {
     };
   });
   return defaultPlan;
+}
+
+function getRenderedWeeklyPlan(levelNumber) {
+  return applyWeeklyPlanOverride(levelNumber, state.weeklyPlanOverride);
 }
 
 function readWeeklyPlanFromForm(formData, basePlan) {
@@ -667,6 +675,11 @@ function renderAdmin() {
   const removable = getSortedMembers().filter((member) => member.uid !== state.user.uid && member.uid !== state.group.ownerUid);
   const editableMembers = getSortedMembers().filter((member) => member.uid !== state.user.uid);
   const skillTarget = editableMembers.find((member) => member.uid === state.adminSkillTargetUid) || editableMembers[0] || null;
+  const weeklyPlanTarget = editableMembers.find((member) => member.uid === state.adminWeeklyPlanTargetUid) || editableMembers[0] || null;
+  const weeklyPlanLevel = weeklyPlanTarget ? getLevel(weeklyPlanTarget.achievedSkillIds) : null;
+  const weeklyPlan = weeklyPlanTarget
+    ? applyWeeklyPlanOverride(weeklyPlanLevel.level, state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? state.adminWeeklyPlanOverride : null)
+    : null;
   const inviteContent = state.invitesLoading
     ? `<p class="empty-note">Einladungscode wird geladen …</p>`
     : state.invitesError
@@ -689,7 +702,7 @@ function renderAdmin() {
         <button class="text-button rotate-invite" type="button" data-action="rotate-invite">↻ Einladungscode erneuern</button>
       </article>
       <article class="panel admin-panel admin-members"><div class="panel-heading"><div><p class="eyebrow">GRUPPENZUGANG</p><h2>Mitglieder verwalten</h2></div><span class="toolbar-count">${removable.length} ENTFERNBAR</span></div>
-        <div class="admin-member-list">${state.members.map((member) => `<div class="admin-member-row">${avatarMarkup(member, "small")}<span class="member-copy"><strong>${escapeHtml(member.displayName)}</strong><small>${member.uid === state.group.ownerUid ? "GRÜNDER · NICHT ENTFERNBAR" : member.uid === state.user.uid ? "DU · ADMIN" : member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span>${member.uid !== state.user.uid ? `<div class="admin-member-actions"><button class="text-button" type="button" data-action="edit-member-skills" data-uid="${escapeHtml(member.uid)}">Skills bearbeiten</button>${member.uid !== state.group.ownerUid ? `<button class="text-button danger-button" type="button" data-action="remove-member" data-uid="${escapeHtml(member.uid)}">Entfernen</button>` : ""}</div>` : `<span class="member-role">DU</span>`}</div>`).join("") || `<p class="empty-note">Keine Gruppenmitglieder.</p>`}</div>
+        <div class="admin-member-list">${state.members.map((member) => `<div class="admin-member-row">${avatarMarkup(member, "small")}<span class="member-copy"><strong>${escapeHtml(member.displayName)}</strong><small>${member.uid === state.group.ownerUid ? "GRÜNDER · NICHT ENTFERNBAR" : member.uid === state.user.uid ? "DU · ADMIN" : member.role === "admin" ? "ADMIN" : "MITGLIED"}</small></span>${member.uid !== state.user.uid ? `<div class="admin-member-actions"><button class="text-button" type="button" data-action="edit-member-skills" data-uid="${escapeHtml(member.uid)}">Skills bearbeiten</button><button class="text-button" type="button" data-action="edit-member-weekly-plan" data-uid="${escapeHtml(member.uid)}">Wochenplan</button>${member.uid !== state.group.ownerUid ? `<button class="text-button danger-button" type="button" data-action="remove-member" data-uid="${escapeHtml(member.uid)}">Entfernen</button>` : ""}</div>` : `<span class="member-role">DU</span>`}</div>`).join("") || `<p class="empty-note">Keine Gruppenmitglieder.</p>`}</div>
       </article>
       ${skillTarget ? `<article class="panel admin-panel admin-skill-editor"><div class="panel-heading"><div><p class="eyebrow">SKILL-VERWALTUNG</p><h2>${escapeHtml(skillTarget.displayName)}</h2></div><span class="toolbar-count">${(skillTarget.achievedSkillIds || []).length}/${SKILLS.length}</span></div>
         <form data-form="admin-member-skills">
@@ -709,6 +722,14 @@ function renderAdmin() {
           }).join("")}
           <div class="skills-save-bar"><p>Diese Änderung aktualisiert das Profil und Level des Mitglieds.</p><button class="button button--primary" type="submit">Mitglieds-Skills speichern <span aria-hidden="true">→</span></button></div>
         </form>
+      </article>` : ""}
+      ${weeklyPlanTarget ? `<article class="panel admin-panel admin-weekly-plan-editor"><div class="panel-heading"><div><p class="eyebrow">WOCHENPLAN-VERWALTUNG</p><h2>${escapeHtml(weeklyPlanTarget.displayName)}</h2></div><span class="toolbar-count">LEVEL ${weeklyPlanLevel.level}</span></div>
+        ${state.adminWeeklyPlanLoading && state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? `<p class="empty-note">Wochenplan wird geladen …</p>` : state.adminWeeklyPlanError && state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? `<p class="empty-note">${escapeHtml(state.adminWeeklyPlanError)}</p>` : `<form data-form="admin-member-weekly-plan">
+          <input type="hidden" name="memberUid" value="${escapeHtml(weeklyPlanTarget.uid)}">
+          <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(weeklyPlan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(weeklyPlan.goal)}</p></article>
+          <div class="weekly-plan-grid">${weeklyPlan.days.map((item, dayIndex) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list">${item.exercises.map((exercise, exerciseIndex) => `<li><input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.name)}" required><input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.volume)}" required></li>`).join("")}</ul></article>`).join("")}</div>
+          <div class="skills-save-bar"><p>Der Plan bleibt levelbasiert, kann aber pro Mitglied individuell angepasst werden.</p><div class="weekly-plan-actions"><button class="button button--secondary" type="button" data-action="reset-member-weekly-plan" data-uid="${escapeHtml(weeklyPlanTarget.uid)}">Standard wiederherstellen</button><button class="button button--primary" type="submit">Mitglieds-Plan speichern <span aria-hidden="true">→</span></button></div></div>
+        </form>`}
       </article>` : ""}
       <article class="panel admin-panel admin-danger"><p class="eyebrow">GEFAHRENBEREICH</p><h2>Gruppe löschen</h2><p class="muted">Löscht die Gruppe, alle Einladungscodes und entfernt alle Mitglieder. Profile und Skills bleiben erhalten. Das kann nicht rückgängig gemacht werden.</p>
         <button class="button button--danger" type="button" data-action="delete-group">Gruppe endgültig löschen</button>
@@ -851,6 +872,12 @@ async function refreshWorkspace(initialProfile = null) {
   if (state.adminSkillTargetUid && !state.members.some((member) => member.uid === state.adminSkillTargetUid)) {
     state.adminSkillTargetUid = null;
   }
+  if (state.adminWeeklyPlanTargetUid && !state.members.some((member) => member.uid === state.adminWeeklyPlanTargetUid)) {
+    state.adminWeeklyPlanTargetUid = null;
+    state.adminWeeklyPlanOverride = null;
+    state.adminWeeklyPlanError = "";
+    state.adminWeeklyPlanLoading = false;
+  }
   setLoadingProgress(90, "Trainingsbereich ist bereit");
 }
 
@@ -885,6 +912,30 @@ async function loadAdminInvites() {
       if (state.view === "admin") render();
     }
   }
+
+  async function loadAdminMemberWeeklyPlan(memberUid) {
+    const member = state.members.find((candidate) => candidate.uid === memberUid);
+    if (!member) return;
+    const loadVersion = ++state.adminWeeklyPlanLoadVersion;
+    state.adminWeeklyPlanTargetUid = memberUid;
+    state.adminWeeklyPlanLoading = true;
+    state.adminWeeklyPlanError = "";
+    state.adminWeeklyPlanOverride = null;
+    if (state.view === "admin") render();
+    try {
+      const plan = await getUserWeeklyPlan(memberUid);
+      if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
+      state.adminWeeklyPlanOverride = plan;
+    } catch (error) {
+      console.error("Wochenplan des Mitglieds konnte nicht geladen werden.", error);
+      if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
+      state.adminWeeklyPlanError = friendlyError(error);
+    } finally {
+      if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
+      state.adminWeeklyPlanLoading = false;
+      if (state.view === "admin") render();
+    }
+  }
 }
 
 function attachAuthListener() {
@@ -901,6 +952,11 @@ function attachAuthListener() {
     state.invitesLoadVersion += 1;
     state.loadError = "";
     state.weeklyPlanOverride = null;
+    state.adminWeeklyPlanTargetUid = null;
+    state.adminWeeklyPlanOverride = null;
+    state.adminWeeklyPlanLoading = false;
+    state.adminWeeklyPlanError = "";
+    state.adminWeeklyPlanLoadVersion = 0;
     if (!user) {
       clearAvatarCache();
       state.loading = false;
@@ -978,6 +1034,24 @@ async function handleSubmit(event) {
       state.view = "weekly-plan";
       render();
       showToast("Dein Wochenplan wurde gespeichert.");
+      return;
+    } else if (formType === "admin-member-weekly-plan") {
+      const memberUid = String(formData.get("memberUid") || "");
+      const member = state.members.find((entry) => entry.uid === memberUid);
+      if (!member || member.uid === state.user.uid) throw new Error("Bitte wähle ein Mitglied aus.");
+      const memberLevel = getLevel(member.achievedSkillIds);
+      const basePlan = applyWeeklyPlanOverride(
+        memberLevel.level,
+        state.adminWeeklyPlanTargetUid === memberUid ? state.adminWeeklyPlanOverride : null
+      );
+      const days = readWeeklyPlanFromForm(formData, basePlan);
+      await saveUserWeeklyPlan(memberUid, basePlan.id, days);
+      state.adminWeeklyPlanTargetUid = memberUid;
+      state.adminWeeklyPlanOverride = { planId: basePlan.id, days };
+      state.adminWeeklyPlanError = "";
+      state.view = "admin";
+      render();
+      showToast(`Wochenplan von ${member.displayName} wurde gespeichert.`);
       return;
     } else if (formType === "admin-member-skills") {
       const memberUid = String(formData.get("memberUid") || "");
@@ -1120,6 +1194,27 @@ async function handleClick(event) {
     state.adminSkillTargetUid = member.uid;
     state.view = "admin";
     render();
+  } else if (action === "edit-member-weekly-plan") {
+    const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
+    if (!member || member.uid === state.user.uid) return;
+    state.view = "admin";
+    await loadAdminMemberWeeklyPlan(member.uid);
+  } else if (action === "reset-member-weekly-plan") {
+    const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
+    if (!member || member.uid === state.user.uid) return;
+    try {
+      await resetUserWeeklyPlan(member.uid);
+      if (state.adminWeeklyPlanTargetUid === member.uid) {
+        state.adminWeeklyPlanOverride = null;
+        state.adminWeeklyPlanError = "";
+      }
+      state.view = "admin";
+      render();
+      showToast(`Wochenplan von ${member.displayName} wurde auf Standard zurückgesetzt.`);
+    } catch (error) {
+      console.error("Mitglieds-Wochenplan konnte nicht zurückgesetzt werden.", error);
+      showToast(friendlyError(error), true);
+    }
   } else if (action === "remove-member") {
     const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
     if (!member || !window.confirm(`${member.displayName} wirklich aus der Gruppe entfernen?`)) return;

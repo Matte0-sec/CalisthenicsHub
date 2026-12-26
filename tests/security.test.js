@@ -193,8 +193,16 @@ describe("Firestore access rules", () => {
     }));
   });
 
-  it("allows own weekly plan customization and denies cross-user weekly plan writes", async () => {
+  it("allows admins to manage member weekly plans and blocks non-admin cross-user writes", async () => {
+    await joinWithCode(memberUid, validCode);
+
     const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(setDoc(doc(ownerDb, "users", memberUid, "weeklyPlans", "active"), {
+      planId: "basis",
+      days: sampleWeeklyDays(),
+      updatedAt: serverTimestamp()
+    }));
+
     await assertSucceeds(setDoc(doc(ownerDb, "users", ownerUid, "weeklyPlans", "active"), {
       planId: "basis",
       days: sampleWeeklyDays(),
@@ -202,7 +210,7 @@ describe("Firestore access rules", () => {
     }));
 
     const memberDb = testEnv.authenticatedContext(memberUid).firestore();
-    await assertFails(setDoc(doc(memberDb, "users", ownerUid, "weeklyPlans", "active"), {
+    await assertFails(setDoc(doc(memberDb, "users", otherUid, "weeklyPlans", "active"), {
       planId: "basis",
       days: sampleWeeklyDays(),
       updatedAt: serverTimestamp()

@@ -135,6 +135,13 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/users/$(uid)).data.groupId == groupId;
     }
 
+    function adminCanManageUser(uid) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.groupId is string
+        && isAdmin(get(/databases/$(database)/documents/users/$(uid)).data.groupId);
+    }
+
     match /users/{uid} {
       allow get, list: if signedIn()
         && (request.auth.uid == uid
@@ -166,9 +173,10 @@ service cloud.firestore {
       }
 
       match /weeklyPlans/{planDocId} {
-        allow get, list: if signedIn() && request.auth.uid == uid;
+        allow get, list: if signedIn()
+          && (request.auth.uid == uid || adminCanManageUser(uid));
         allow create, update: if signedIn()
-          && request.auth.uid == uid
+          && (request.auth.uid == uid || adminCanManageUser(uid))
           && request.resource.data.keys().hasOnly(["planId", "days", "updatedAt"])
           && request.resource.data.planId is string
           && request.resource.data.planId.size() >= 1
@@ -176,7 +184,8 @@ service cloud.firestore {
           && request.resource.data.days is list
           && request.resource.data.days.size() == 7
           && request.resource.data.updatedAt == request.time;
-        allow delete: if signedIn() && request.auth.uid == uid;
+        allow delete: if signedIn()
+          && (request.auth.uid == uid || adminCanManageUser(uid));
       }
     }
 
