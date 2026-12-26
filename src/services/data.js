@@ -1,9 +1,12 @@
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -19,6 +22,8 @@ const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const DELETE_BATCH_SIZE = 10;
 const MEMBER_DELETE_BATCH_SIZE = 5;
 const WEEKLY_PLAN_DOC_ID = "active";
+const CHAT_MESSAGE_LIMIT = 80;
+const MAX_CHAT_TEXT_LENGTH = 600;
 
 function createInviteCode() {
   const random = new Uint8Array(12);
@@ -126,6 +131,75 @@ export async function saveUserWeeklyPlan(uid, planId, days) {
 
 export async function resetUserWeeklyPlan(uid) {
   await deleteDoc(doc(db, "users", uid, "weeklyPlans", WEEKLY_PLAN_DOC_ID));
+}
+
+function normalizeChatPayload(payload = {}) {
+  const text = String(payload.text || "").trim();
+  const mediaPath = payload.mediaPath ? String(payload.mediaPath).trim() : null;
+  const mediaKind = payload.mediaKind ? String(payload.mediaKind).trim() : null;
+  const mediaMimeType = payload.mediaMimeType ? String(payload.mediaMimeType).trim() : null;
+  const mediaFileName = payload.mediaFileName ? String(payload.mediaFileName).trim() : null;
+
+  if (!text && !mediaPath) {
+    throw new Error("Sende eine Nachricht oder wähle eine Datei aus.");
+  }
+  if (text.length > MAX_CHAT_TEXT_LENGTH) {
+    throw new Error(`Nachrichten dürfen maximal ${MAX_CHAT_TEXT_LENGTH} Zeichen lang sein.`);
+  }
+  if (mediaPath && !mediaKind) {
+    throw new Error("Die Datei konnte nicht gesendet werden.");
+  }
+  if (mediaKind && mediaKind !== "image" && mediaKind !== "video") {
+    throw new Error("Unbekannter Medientyp in der Chatnachricht.");
+  }
+
+  return {
+    text,
+    mediaPath,
+    mediaKind,
+    mediaMimeType,
+    mediaFileName
+  };
+}
+
+export function subscribeToGroupChat(groupId, onMessages, onError) {
+  const group = String(groupId || "").trim();
+  if (!group) throw new Error("Die Gruppe für den Chat ist ungültig.");
+  const chatQuery = query(
+    collection(db, "groups", group, "messages"),
+    orderBy("createdAt", "asc"),
+    limit(CHAT_MESSAGE_LIMIT)
+  );
+  return onSnapshot(chatQuery, (snapshot) => {
+    const messages = snapshot.docs.map((message) => ({
+      id: message.id,
+      ...message.data()
+    }));
+    onMessages(messages);
+  }, (error) => {
+    if (typeof onError === "function") onError(error);
+  });
+}
+
+export async function sendGroupChatMessage(groupId, sender, payload) {
+  const normalizedGroupId = String(groupId || "").trim();
+  if (!normalizedGroupId) throw new Error("Chatnachricht konnte nicht gesendet werden.");
+  const senderUid = String(sender?.uid || "").trim();
+  const senderName = String(sender?.displayName || "").trim();
+  if (!senderUid || !senderName) {
+    throw new Error("Senderinformationen fehlen für die Chatnachricht.");
+  }
+  const message = normalizeChatPayload(payload);
+  await addDoc(collection(db, "groups", normalizedGroupId, "messages"), {
+    senderUid,
+    senderName,
+    text: message.text,
+    mediaPath: message.mediaPath,
+    mediaKind: message.mediaKind,
+    mediaMimeType: message.mediaMimeType,
+    mediaFileName: message.mediaFileName,
+    createdAt: serverTimestamp()
+  });
 }
 
 export async function createGroup(uid, groupName) {

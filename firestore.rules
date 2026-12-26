@@ -142,6 +142,36 @@ service cloud.firestore {
         && isAdmin(get(/databases/$(database)/documents/users/$(uid)).data.groupId);
     }
 
+    function validChatMediaKind(kind) {
+      return kind == null || ["image", "video"].hasAny([kind]);
+    }
+
+    function validChatMessage(data, groupId) {
+      return data.keys().hasOnly([
+          "senderUid", "senderName", "text", "mediaPath", "mediaKind",
+          "mediaMimeType", "mediaFileName", "createdAt"
+        ])
+        && data.senderUid == request.auth.uid
+        && data.senderName is string
+        && data.senderName.size() >= 2
+        && data.senderName.size() <= 24
+        && data.text is string
+        && data.text.size() <= 600
+        && (data.mediaPath == null
+          || (data.mediaPath is string
+            && data.mediaPath.size() <= 220
+            && data.mediaPath.matches("^groupChatMedia/" + groupId + "/" + request.auth.uid + "/.+")))
+        && validChatMediaKind(data.mediaKind)
+        && (data.mediaMimeType == null
+          || (data.mediaMimeType is string
+            && data.mediaMimeType.size() <= 80
+            && data.mediaMimeType.matches("^(image/(jpeg|png|webp)|video/(mp4|webm|quicktime))$")))
+        && (data.mediaFileName == null
+          || (data.mediaFileName is string && data.mediaFileName.size() <= 120))
+        && (data.text.size() > 0 || data.mediaPath != null)
+        && data.createdAt == request.time;
+    }
+
     match /users/{uid} {
       allow get, list: if signedIn()
         && (request.auth.uid == uid
@@ -235,6 +265,14 @@ service cloud.firestore {
             || (isAdmin(groupId)
               && uid != get(/databases/$(database)/documents/groups/$(groupId)).data.ownerUid
               && getAfter(/databases/$(database)/documents/users/$(uid)).data.groupId == null));
+      }
+
+      match /messages/{messageId} {
+        allow get, list: if isMember(groupId, request.auth.uid);
+        allow create: if signedIn()
+          && isMember(groupId, request.auth.uid)
+          && validChatMessage(request.resource.data, groupId);
+        allow update, delete: if false;
       }
     }
 

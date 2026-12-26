@@ -15,11 +15,14 @@ import {
   saveUserWeeklyPlan,
   resetUserWeeklyPlan,
   getUserWeeklyPlan,
+  sendGroupChatMessage,
+  subscribeToGroupChat,
   updateAchievedSkills,
   updateMemberAchievedSkills,
   updateDisplayName
 } from "./services/data.js";
 import { clearAvatarCache, getAvatarObjectUrl, uploadAvatar } from "./services/avatars.js";
+import { clearGroupChatMediaCache, getGroupChatMediaUrl, uploadGroupChatMedia } from "./services/chat-media.js";
 import { SKILLS, SKILL_CATEGORIES, SKILL_BY_ID } from "./data/skills.js";
 import { getLevel } from "./lib/levels.js";
 import "./styles.css";
@@ -48,7 +51,13 @@ const state = {
   adminWeeklyPlanLoading: false,
   adminWeeklyPlanError: "",
   adminWeeklyPlanLoadVersion: 0,
-  adminEditorMode: null
+  adminEditorMode: null,
+  chatMessages: [],
+  chatLoading: false,
+  chatError: "",
+  chatUnsubscribe: null,
+  chatSubscribedGroupId: null,
+  chatLoadVersion: 0
 };
 let authRevision = 0;
 let toastTimer;
@@ -59,6 +68,7 @@ const navigation = [
   ["members", "◉", "Mitglieder"],
   ["skills", "✦", "Skills"],
   ["weekly-plan", "▦", "Wochenplan"],
+  ["group-chat", "✉", "Gruppenchat"],
   ["leaderboard", "↗", "Rangliste"],
   ["profile", "◎", "Mein Profil"],
   ["settings", "⚙", "Einstellungen"]
@@ -449,6 +459,16 @@ function formatDate(timestamp) {
   return new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "short" }).format(timestamp.toDate());
 }
 
+function formatDateTime(timestamp) {
+  if (!timestamp?.toDate) return "Gerade eben";
+  return new Intl.DateTimeFormat("de-DE", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(timestamp.toDate());
+}
+
 function getSortedMembers(members = state.members) {
   return [...members].sort((a, b) => {
     const levelDifference = getLevel(b.achievedSkillIds).level - getLevel(a.achievedSkillIds).level;
@@ -724,6 +744,50 @@ function renderWeeklyPlan() {
   </section>`;
 }
 
+function renderChatMessage(message) {
+  const isOwn = message.senderUid === state.user.uid;
+  const sender = state.members.find((member) => member.uid === message.senderUid);
+  const senderName = sender?.displayName || message.senderName || "Athlet";
+  const mediaPath = message.mediaPath ? escapeHtml(message.mediaPath) : "";
+  const hasText = Boolean(message.text);
+  const hasImage = message.mediaKind === "image" && mediaPath;
+  const hasVideo = message.mediaKind === "video" && mediaPath;
+
+  return `<article class="chat-message${isOwn ? " chat-message--own" : ""}">
+    <header class="chat-message-head">
+      <strong>${escapeHtml(senderName)}${isOwn ? " · Du" : ""}</strong>
+      <time>${escapeHtml(formatDateTime(message.createdAt))}</time>
+    </header>
+    ${hasText ? `<p class="chat-message-text">${escapeHtml(message.text)}</p>` : ""}
+    ${hasImage ? `<img class="chat-media chat-media--image" data-chat-media-path="${mediaPath}" alt="Geteiltes Bild von ${escapeHtml(senderName)}" hidden>` : ""}
+    ${hasVideo ? `<video class="chat-media chat-media--video" data-chat-media-path="${mediaPath}" controls preload="metadata" hidden></video>` : ""}
+    ${message.mediaFileName ? `<small class="chat-media-name">${escapeHtml(message.mediaFileName)}</small>` : ""}
+  </article>`;
+}
+
+function renderGroupChat() {
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> GRUPPENCHAT</p><h1>Gruppenchat<span class="heading-dot">.</span></h1><p class="muted">Tauscht euch über Training aus und teilt Fotos oder Videos.</p></div></div>
+    <div class="chat-layout">
+      <article class="panel chat-messages" aria-live="polite">
+        ${state.chatLoading ? `<p class="empty-note">Chat wird geladen …</p>` : ""}
+        ${state.chatError ? `<p class="empty-note">${escapeHtml(state.chatError)}</p>` : ""}
+        ${!state.chatLoading && !state.chatMessages.length && !state.chatError ? `<p class="empty-note">Noch keine Nachrichten. Starte den Chat mit deiner Gruppe.</p>` : ""}
+        ${state.chatMessages.map((message) => renderChatMessage(message)).join("")}
+      </article>
+      <form class="panel chat-compose" data-form="group-chat-message">
+        <label class="field-label">Nachricht
+          <textarea class="text-input chat-textarea" name="message" maxlength="600" placeholder="Schreib etwas an deine Gruppe …"></textarea>
+        </label>
+        <label class="field-label">Foto oder Video (optional)
+          <input class="file-input" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime">
+        </label>
+        <button class="button button--primary" type="submit">Senden <span aria-hidden="true">→</span></button>
+      </form>
+    </div>
+  </section>`;
+}
+
 function renderLeaderboard() {
   const ranked = getSortedMembers();
   return `<section class="page-content">
@@ -870,6 +934,7 @@ function renderWorkspace() {
     members: renderMembers,
     skills: renderSkills,
     "weekly-plan": renderWeeklyPlan,
+    "group-chat": renderGroupChat,
     leaderboard: renderLeaderboard,
     profile: renderProfile,
     settings: renderSettings,
@@ -886,6 +951,7 @@ function renderWorkspace() {
     <footer class="workspace-footer"><span>CALISTHENICS HUB</span><span>KEEP MOVING <b>✳</b></span></footer>
   </main><div id="toast" class="toast" role="status" aria-live="polite"></div></div>`;
   loadAvatarImages();
+  loadChatMedia();
 }
 
 function render() {
@@ -908,6 +974,21 @@ async function loadAvatarImages() {
       image.closest(".avatar")?.classList.add("avatar--has-image");
     } catch (error) {
       console.warn("Ein Profilbild konnte nicht geladen werden.", error);
+    }
+
+    async function loadChatMedia() {
+      const mediaElements = [...root.querySelectorAll("[data-chat-media-path]")];
+      await Promise.all(mediaElements.map(async (element) => {
+        try {
+          const path = element.dataset.chatMediaPath;
+          const url = await getGroupChatMediaUrl(path);
+          if (!url) return;
+          element.src = url;
+          element.hidden = false;
+        } catch (error) {
+          console.warn("Chat-Medien konnten nicht geladen werden.", error);
+        }
+      }));
     }
   }));
 }
@@ -951,11 +1032,57 @@ function setFormBusy(form, busy, originalLabel = "") {
   }
 }
 
+function stopGroupChatSubscription() {
+  if (typeof state.chatUnsubscribe === "function") {
+    state.chatUnsubscribe();
+  }
+  state.chatUnsubscribe = null;
+  state.chatSubscribedGroupId = null;
+  state.chatLoadVersion += 1;
+}
+
+function subscribeToCurrentGroupChat(groupId) {
+  const normalizedGroupId = String(groupId || "").trim();
+  if (!normalizedGroupId) {
+    stopGroupChatSubscription();
+    state.chatMessages = [];
+    state.chatLoading = false;
+    state.chatError = "";
+    return;
+  }
+  if (state.chatSubscribedGroupId === normalizedGroupId && state.chatUnsubscribe) return;
+
+  stopGroupChatSubscription();
+  const loadVersion = ++state.chatLoadVersion;
+  state.chatSubscribedGroupId = normalizedGroupId;
+  state.chatMessages = [];
+  state.chatLoading = true;
+  state.chatError = "";
+
+  state.chatUnsubscribe = subscribeToGroupChat(normalizedGroupId, (messages) => {
+    if (loadVersion !== state.chatLoadVersion || state.chatSubscribedGroupId !== normalizedGroupId) return;
+    state.chatMessages = messages;
+    state.chatLoading = false;
+    state.chatError = "";
+    if (state.user && state.profile && state.group) render();
+  }, (error) => {
+    console.error("Gruppenchat konnte nicht geladen werden.", error);
+    if (loadVersion !== state.chatLoadVersion || state.chatSubscribedGroupId !== normalizedGroupId) return;
+    state.chatLoading = false;
+    state.chatError = friendlyError(error);
+    if (state.view === "group-chat") render();
+  });
+}
+
 async function refreshWorkspace(initialProfile = null) {
   const profile = initialProfile ?? await getProfile(state.user.uid);
   state.profile = profile;
   state.weeklyPlanOverride = await getUserWeeklyPlan(state.user.uid);
   if (!profile.groupId) {
+    stopGroupChatSubscription();
+    state.chatMessages = [];
+    state.chatLoading = false;
+    state.chatError = "";
     state.group = null;
     state.members = [];
     state.invites = [];
@@ -983,6 +1110,7 @@ async function refreshWorkspace(initialProfile = null) {
     ...member,
     role: member.uid === group.ownerUid ? "admin" : "member"
   }));
+  subscribeToCurrentGroupChat(profile.groupId);
   if (state.adminSkillTargetUid && !state.members.some((member) => member.uid === state.adminSkillTargetUid)) {
     state.adminSkillTargetUid = null;
     if (state.adminEditorMode === "skills") state.adminEditorMode = null;
@@ -1028,44 +1156,45 @@ async function loadAdminInvites() {
       if (state.view === "admin") render();
     }
   }
+}
 
-  async function loadAdminMemberWeeklyPlan(memberUid) {
-    const member = state.members.find((candidate) => candidate.uid === memberUid);
-    if (!member) return;
-    const loadVersion = ++state.adminWeeklyPlanLoadVersion;
-    state.adminWeeklyPlanTargetUid = memberUid;
-    state.adminWeeklyPlanLoading = true;
-    state.adminWeeklyPlanError = "";
-    state.adminWeeklyPlanOverride = null;
+async function loadAdminMemberWeeklyPlan(memberUid) {
+  const member = state.members.find((candidate) => candidate.uid === memberUid);
+  if (!member) return;
+  const loadVersion = ++state.adminWeeklyPlanLoadVersion;
+  state.adminWeeklyPlanTargetUid = memberUid;
+  state.adminWeeklyPlanLoading = true;
+  state.adminWeeklyPlanError = "";
+  state.adminWeeklyPlanOverride = null;
+  if (state.view === "admin") render();
+  try {
+    const plan = await Promise.race([
+      getUserWeeklyPlan(memberUid),
+      new Promise((_, reject) => {
+        window.setTimeout(() => {
+          const timeoutError = new Error("Wochenplan konnte nicht rechtzeitig geladen werden.");
+          timeoutError.code = "operation-timeout";
+          reject(timeoutError);
+        }, MEMBER_PLAN_LOAD_TIMEOUT_MS);
+      })
+    ]);
+    if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
+    state.adminWeeklyPlanOverride = plan;
+  } catch (error) {
+    console.error("Wochenplan des Mitglieds konnte nicht geladen werden.", error);
+    if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
+    state.adminWeeklyPlanError = friendlyError(error);
+  } finally {
+    if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
+    state.adminWeeklyPlanLoading = false;
     if (state.view === "admin") render();
-    try {
-      const plan = await Promise.race([
-        getUserWeeklyPlan(memberUid),
-        new Promise((_, reject) => {
-          window.setTimeout(() => {
-            const timeoutError = new Error("Wochenplan konnte nicht rechtzeitig geladen werden.");
-            timeoutError.code = "operation-timeout";
-            reject(timeoutError);
-          }, MEMBER_PLAN_LOAD_TIMEOUT_MS);
-        })
-      ]);
-      if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
-      state.adminWeeklyPlanOverride = plan;
-    } catch (error) {
-      console.error("Wochenplan des Mitglieds konnte nicht geladen werden.", error);
-      if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
-      state.adminWeeklyPlanError = friendlyError(error);
-    } finally {
-      if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
-      state.adminWeeklyPlanLoading = false;
-      if (state.view === "admin") render();
-    }
   }
 }
 
 function attachAuthListener() {
   subscribeToAuth(async (user) => {
     const revision = ++authRevision;
+    stopGroupChatSubscription();
     state.user = user;
     state.profile = null;
     state.group = null;
@@ -1083,8 +1212,12 @@ function attachAuthListener() {
     state.adminWeeklyPlanError = "";
     state.adminWeeklyPlanLoadVersion = 0;
     state.adminEditorMode = null;
+    state.chatMessages = [];
+    state.chatLoading = false;
+    state.chatError = "";
     if (!user) {
       clearAvatarCache();
+      clearGroupChatMediaCache();
       state.loading = false;
       render();
       return;
@@ -1193,6 +1326,26 @@ async function handleSubmit(event) {
       render();
       const member = state.members.find((entry) => entry.uid === memberUid);
       showToast(`Skills von ${member?.displayName || "dem Mitglied"} wurden aktualisiert.`);
+      return;
+    } else if (formType === "group-chat-message") {
+      const text = String(formData.get("message") || "").trim();
+      const mediaInput = form.querySelector('input[name="media"]');
+      const mediaFile = mediaInput?.files?.[0] || null;
+      let media = null;
+      if (mediaFile) {
+        media = await uploadGroupChatMedia(state.group.id, state.user.uid, mediaFile);
+      }
+      await sendGroupChatMessage(state.group.id, {
+        uid: state.user.uid,
+        displayName: state.profile.displayName
+      }, {
+        text,
+        mediaPath: media?.path || null,
+        mediaKind: media?.kind || null,
+        mediaMimeType: media?.mimeType || null,
+        mediaFileName: media?.fileName || null
+      });
+      form.reset();
       return;
     } else if (formType === "profile") {
       const displayName = String(formData.get("displayName")).trim();

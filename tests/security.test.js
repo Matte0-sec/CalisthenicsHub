@@ -40,6 +40,19 @@ function sampleWeeklyDays() {
   ];
 }
 
+function sampleChatMessage(senderUid, senderName) {
+  return {
+    senderUid,
+    senderName,
+    text: "Starkes Training heute!",
+    mediaPath: null,
+    mediaKind: null,
+    mediaMimeType: null,
+    mediaFileName: null,
+    createdAt: serverTimestamp()
+  };
+}
+
 async function createGroup() {
   const db = testEnv.authenticatedContext(ownerUid).firestore();
   const batch = writeBatch(db);
@@ -217,6 +230,21 @@ describe("Firestore access rules", () => {
     }));
   });
 
+  it("allows group members to create and read chat messages while blocking outsiders", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(setDoc(doc(ownerDb, "groups", groupId, "messages", "msg-1"), sampleChatMessage(ownerUid, "Owner")));
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertSucceeds(getDoc(doc(memberDb, "groups", groupId, "messages", "msg-1")));
+    await assertSucceeds(getDocs(collection(memberDb, "groups", groupId, "messages")));
+
+    const outsiderDb = testEnv.authenticatedContext(otherUid).firestore();
+    await assertFails(getDoc(doc(outsiderDb, "groups", groupId, "messages", "msg-1")));
+    await assertFails(setDoc(doc(outsiderDb, "groups", groupId, "messages", "msg-2"), sampleChatMessage(otherUid, "Outside")));
+  });
+
   it("allows an admin to remove a regular member and clears that member's group link", async () => {
     await joinWithCode(memberUid, validCode);
     const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
@@ -282,5 +310,20 @@ describe("Storage access rules", () => {
     await assertSucceeds(getBytes(ref(memberStorage, avatarPath)));
     await assertFails(getBytes(ref(outsiderStorage, avatarPath)));
     await assertFails(uploadBytes(ref(memberStorage, `avatars/${ownerUid}/other.jpg`), avatarBytes, { contentType: "image/jpeg" }));
+  });
+
+  it("allows group chat media upload for members and blocks outsiders", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const ownerStorage = testEnv.authenticatedContext(ownerUid).storage();
+    const memberStorage = testEnv.authenticatedContext(memberUid).storage();
+    const outsiderStorage = testEnv.authenticatedContext(otherUid).storage();
+    const videoBytes = new Uint8Array([0x00, 0x00, 0x00, 0x20]);
+    const chatMediaPath = `groupChatMedia/${groupId}/${ownerUid}/session.mp4`;
+
+    await assertSucceeds(uploadBytes(ref(ownerStorage, chatMediaPath), videoBytes, { contentType: "video/mp4" }));
+    await assertSucceeds(getBytes(ref(memberStorage, chatMediaPath)));
+    await assertFails(getBytes(ref(outsiderStorage, chatMediaPath)));
+    await assertFails(uploadBytes(ref(memberStorage, `groupChatMedia/${groupId}/${ownerUid}/hijack.mp4`), videoBytes, { contentType: "video/mp4" }));
   });
 });
