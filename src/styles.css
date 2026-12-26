@@ -313,6 +313,11 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .mini-skill { display: inline-flex; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid #2c3730; border-radius: 5px; background: #171e19; color: #c2cec4; font-size: 9px; }
 .mini-skill > span { color: var(--green); }
 .mini-skill--more { color: var(--green); font-family: var(--mono); }
+.next-skill-box { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; }
+.next-skill-icon { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid #344337; border-radius: 8px; color: var(--green); font-size: 18px; }
+.next-skill-box strong { display: block; color: #e3ebe5; font-size: 14px; }
+.next-skill-box small { display: block; margin-top: 4px; color: #9faf9f; font: 9px var(--mono); letter-spacing: .05em; }
+.next-skill-box p { margin: 8px 0 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .leaderboard-preview .panel-heading, .activity-panel .panel-heading { margin-bottom: 15px; }
 .preview-list, .activity-list { display: grid; }
 .preview-row { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 9px 0; border-top: 1px solid var(--line-soft); }

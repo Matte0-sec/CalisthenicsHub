@@ -64,6 +64,44 @@ const navigation = [
   ["settings", "⚙", "Einstellungen"]
 ];
 
+const SKILL_ESTIMATED_DAYS = {
+  "frogstand": 7,
+  "muscle-up": 35,
+  "handstand": 28,
+  "handstand-push-up": 42,
+  "l-sit-to-handstand": 56,
+  "front-lever": 49,
+  "back-lever": 49,
+  "elbow-lever": 21,
+  "planche": 84,
+  "90-degree": 70,
+  "full-front-lever": 84,
+  "human-flag": 70,
+  "victorian": 105,
+  "maltese": 112
+};
+
+const SKILL_BOOSTER_EXERCISES = {
+  "handstand": [
+    { day: "Montag", name: "Wall Handstand Hold", volume: "6x30-45s" },
+    { day: "Freitag", name: "Handstand Kick-up Drills", volume: "6x4-6 Versuche" },
+    { day: "Freitag", name: "Shoulder Taps an der Wand", volume: "4x10 je Seite" }
+  ],
+  "muscle-up": [
+    { day: "Dienstag", name: "Explosive Chest-to-Bar Pull-ups", volume: "5x3-5" },
+    { day: "Freitag", name: "False Grip Pulls", volume: "4x5-8" },
+    { day: "Freitag", name: "Muscle-up Übergang (Band)", volume: "5x3-5" }
+  ],
+  "front-lever": [
+    { day: "Dienstag", name: "Front Lever Raises (Tuck)", volume: "5x4-6" },
+    { day: "Freitag", name: "Front Lever Isometric Holds", volume: "6x8-12s" }
+  ],
+  "planche": [
+    { day: "Montag", name: "Planche Lean", volume: "6x15-20s" },
+    { day: "Freitag", name: "Pseudo Planche Push-ups (Langsam)", volume: "5x5-8" }
+  ]
+};
+
 const LEVEL_WEEKLY_PLANS = [
   {
     id: "basis",
@@ -295,6 +333,17 @@ function getWeeklyPlan(levelNumber) {
   return LEVEL_WEEKLY_PLANS.find((plan) => levelNumber <= plan.maxLevel) || LEVEL_WEEKLY_PLANS[LEVEL_WEEKLY_PLANS.length - 1];
 }
 
+function getNextSkillTarget(skillIds = []) {
+  const achieved = new Set(skillIds || []);
+  return SKILLS.find((skill) => !achieved.has(skill.id)) || null;
+}
+
+function estimateDaysToSkill(skill) {
+  if (!skill) return 0;
+  return SKILL_ESTIMATED_DAYS[skill.id]
+    || (skill.weight === 1 ? 10 : skill.weight === 3 ? 28 : 70);
+}
+
 function cloneWeeklyPlan(plan) {
   return {
     ...plan,
@@ -326,8 +375,35 @@ function applyWeeklyPlanOverride(levelNumber, override) {
   return defaultPlan;
 }
 
-function getRenderedWeeklyPlan(levelNumber) {
-  return applyWeeklyPlanOverride(levelNumber, state.weeklyPlanOverride);
+function addSkillBoosterExercises(plan, nextSkill) {
+  if (!nextSkill) return plan;
+  const explicitBoosters = SKILL_BOOSTER_EXERCISES[nextSkill.id] || [];
+  const fallbackBoosters = explicitBoosters.length
+    ? []
+    : nextSkill.category === "Anfänger"
+      ? [{ day: "Freitag", name: `${nextSkill.name} Technik-Drill`, volume: "5x3-5 Runden" }]
+      : nextSkill.category === "Fortgeschritten"
+        ? [{ day: "Freitag", name: `${nextSkill.name} Progression Hold`, volume: "6x8-12s" }]
+        : [{ day: "Freitag", name: `${nextSkill.name} Strength Progression`, volume: "6x2-4" }];
+  const boosters = [...explicitBoosters, ...fallbackBoosters];
+  if (!boosters.length) return plan;
+
+  const planWithBoosters = cloneWeeklyPlan(plan);
+  for (const booster of boosters) {
+    const targetDay = planWithBoosters.days.find((day) => day.day === booster.day);
+    if (!targetDay) continue;
+    const alreadyIncluded = targetDay.exercises.some((exercise) => exercise.name.toLowerCase() === booster.name.toLowerCase());
+    if (!alreadyIncluded) {
+      targetDay.exercises.push({ name: booster.name, volume: booster.volume });
+    }
+  }
+  return planWithBoosters;
+}
+
+function getRenderedWeeklyPlan(levelNumber, achievedSkillIds, override = state.weeklyPlanOverride) {
+  const basePlan = applyWeeklyPlanOverride(levelNumber, override);
+  const nextSkill = getNextSkillTarget(achievedSkillIds);
+  return addSkillBoosterExercises(basePlan, nextSkill);
 }
 
 function createWeeklyExerciseRow(dayIndex, name = "", volume = "") {
@@ -536,6 +612,8 @@ function renderDashboard() {
     .slice(0, 4);
   const nextLevelText = level.nextLevel ? `Noch ${level.nextLevel.threshold - level.points} Punkte bis ${level.nextLevel.name}` : "Höchstes Level erreicht";
   const achieved = state.profile.achievedSkillIds || [];
+  const nextSkill = getNextSkillTarget(achieved);
+  const nextSkillDays = estimateDaysToSkill(nextSkill);
   return `<section class="page-content">
     <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> TRAININGSÜBERSICHT</p><h1>Dein Dashboard<span class="heading-dot">.</span></h1><p class="muted">Dein Fortschritt. Dein Team. Dein nächster Move.</p></div><button class="icon-button refresh-button" type="button" data-action="refresh" aria-label="Dashboard aktualisieren" title="Aktualisieren">↻</button></div>
     <div class="dashboard-grid">
@@ -561,6 +639,12 @@ function renderDashboard() {
           ${achieved.length > 5 ? `<span class="mini-skill mini-skill--more">+${achieved.length - 5}</span>` : ""}
         </div>
         <button class="button button--secondary button--small" type="button" data-action="navigate" data-view="skills">Skills aktualisieren</button>
+      </article>
+      <article class="panel next-skill-panel">
+        <div class="panel-heading"><div><p class="eyebrow">NÄCHSTER SCHRITT</p><h2>Nächster Skill</h2></div></div>
+        ${nextSkill
+          ? `<div class="next-skill-box"><span class="next-skill-icon" aria-hidden="true">${nextSkill.icon}</span><div><strong>${escapeHtml(nextSkill.name)}</strong><small>${escapeHtml(nextSkill.category)} · ca. ${nextSkillDays} Tage</small><p>${escapeHtml(nextSkill.description)}</p></div></div>`
+          : `<p class="empty-note">Du hast alle Skills aus dem Katalog erreicht. Stark! 🔥</p>`}
       </article>
       <article class="panel leaderboard-preview">
         <div class="panel-heading"><div><p class="eyebrow">TEAM-PERFORMANCE</p><h2>Top Athleten</h2></div><button class="text-button" type="button" data-action="navigate" data-view="leaderboard">Rangliste <span aria-hidden="true">→</span></button></div>
@@ -627,9 +711,11 @@ function renderSkills() {
 
 function renderWeeklyPlan() {
   const level = getLevel(state.profile.achievedSkillIds);
-  const plan = getRenderedWeeklyPlan(level.level);
+  const plan = getRenderedWeeklyPlan(level.level, state.profile.achievedSkillIds);
+  const nextSkill = getNextSkillTarget(state.profile.achievedSkillIds);
+  const nextSkillDays = estimateDaysToSkill(nextSkill);
   return `<section class="page-content">
-    <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> WOCHENPLAN</p><h1>Wochenplan<span class="heading-dot">.</span></h1><p class="muted">Dein Plan passt sich automatisch an dein aktuelles Level an.</p></div><div class="weekly-level-chip">${badgeMarkup(state.profile.achievedSkillIds, true)}<span>Level ${level.level}</span></div></div>
+    <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> WOCHENPLAN</p><h1>Wochenplan<span class="heading-dot">.</span></h1><p class="muted">Dein Plan passt sich automatisch an dein aktuelles Level an.${nextSkill ? ` Nächstes Ziel: ${escapeHtml(nextSkill.name)} (ca. ${nextSkillDays} Tage).` : ""}</p></div><div class="weekly-level-chip">${badgeMarkup(state.profile.achievedSkillIds, true)}<span>Level ${level.level}</span></div></div>
     <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(plan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(plan.goal)}</p></article>
     <form data-form="weekly-plan">
       <div class="weekly-plan-grid">${plan.days.map((item, dayIndex) => renderWeeklyPlanDayCard(item, dayIndex)).join("")}</div>
@@ -696,8 +782,14 @@ function renderAdmin() {
     ? editableMembers.find((member) => member.uid === state.adminWeeklyPlanTargetUid) || editableMembers[0] || null
     : null;
   const weeklyPlanLevel = weeklyPlanTarget ? getLevel(weeklyPlanTarget.achievedSkillIds) : null;
+  const weeklyPlanNextSkill = weeklyPlanTarget ? getNextSkillTarget(weeklyPlanTarget.achievedSkillIds) : null;
+  const weeklyPlanNextSkillDays = estimateDaysToSkill(weeklyPlanNextSkill);
   const weeklyPlan = weeklyPlanTarget
-    ? applyWeeklyPlanOverride(weeklyPlanLevel.level, state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? state.adminWeeklyPlanOverride : null)
+    ? getRenderedWeeklyPlan(
+      weeklyPlanLevel.level,
+      weeklyPlanTarget.achievedSkillIds,
+      state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? state.adminWeeklyPlanOverride : null
+    )
     : null;
   const inviteContent = state.invitesLoading
     ? `<p class="empty-note">Einladungscode wird geladen …</p>`
@@ -747,7 +839,7 @@ function renderAdmin() {
         ${state.adminWeeklyPlanError && state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? `<p class="empty-note">${escapeHtml(state.adminWeeklyPlanError)}</p>` : ""}
         <form data-form="admin-member-weekly-plan">
           <input type="hidden" name="memberUid" value="${escapeHtml(weeklyPlanTarget.uid)}">
-          <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(weeklyPlan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(weeklyPlan.goal)}</p></article>
+          <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(weeklyPlan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(weeklyPlan.goal)}${weeklyPlanNextSkill ? ` Nächstes Ziel: ${escapeHtml(weeklyPlanNextSkill.name)} (ca. ${weeklyPlanNextSkillDays} Tage).` : ""}</p></article>
           <div class="weekly-plan-grid">${weeklyPlan.days.map((item, dayIndex) => renderWeeklyPlanDayCard(item, dayIndex)).join("")}</div>
           <div class="skills-save-bar"><p>Der Plan bleibt levelbasiert, kann aber pro Mitglied individuell angepasst werden.</p><div class="weekly-plan-actions"><button class="button button--secondary" type="button" data-action="reset-member-weekly-plan" data-uid="${escapeHtml(weeklyPlanTarget.uid)}">Standard wiederherstellen</button><button class="button button--primary" type="submit">Mitglieds-Plan speichern <span aria-hidden="true">→</span></button></div></div>
         </form>
@@ -1061,7 +1153,7 @@ async function handleSubmit(event) {
       return;
     } else if (formType === "weekly-plan") {
       const currentLevel = getLevel(state.profile.achievedSkillIds);
-      const basePlan = getRenderedWeeklyPlan(currentLevel.level);
+      const basePlan = getRenderedWeeklyPlan(currentLevel.level, state.profile.achievedSkillIds);
       const days = readWeeklyPlanFromForm(form, basePlan);
       await saveUserWeeklyPlan(state.user.uid, basePlan.id, days);
       state.weeklyPlanOverride = { planId: basePlan.id, days };
@@ -1074,8 +1166,9 @@ async function handleSubmit(event) {
       const member = state.members.find((entry) => entry.uid === memberUid);
       if (!member || member.uid === state.user.uid) throw new Error("Bitte wähle ein Mitglied aus.");
       const memberLevel = getLevel(member.achievedSkillIds);
-      const basePlan = applyWeeklyPlanOverride(
+      const basePlan = getRenderedWeeklyPlan(
         memberLevel.level,
+        member.achievedSkillIds,
         state.adminWeeklyPlanTargetUid === memberUid ? state.adminWeeklyPlanOverride : null
       );
       const days = readWeeklyPlanFromForm(form, basePlan);
