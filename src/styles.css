@@ -409,10 +409,10 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .weekly-plan-head strong { color: #dde6df; font-size: 12px; }
 .weekly-plan-card ul { margin: 0; padding-left: 0; display: grid; gap: 6px; color: #c6d1c8; font-size: 10px; list-style: none; }
 .weekly-plan-card li::marker { color: var(--green); }
-.weekly-exercise-list li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.weekly-exercise-list li { display: flex; flex-direction: column; justify-content: flex-start; gap: 6px; align-items: stretch; }
 .weekly-exercise-list li strong { color: var(--green); font: 9px var(--mono); letter-spacing: .03em; white-space: nowrap; }
 .weekly-exercise-name { flex: 1 1 auto; min-width: 0; }
-.weekly-exercise-volume { width: 120px; }
+.weekly-exercise-volume { width: 100%; }
 .weekly-plan-actions { display: flex; align-items: center; gap: 8px; }
 
 /* Leaderboard */
