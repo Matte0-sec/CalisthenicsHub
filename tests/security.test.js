@@ -28,6 +28,18 @@ const groupId = "training-group";
 const validCode = "ABCD2345EFGH";
 let testEnv;
 
+function sampleWeeklyDays() {
+  return [
+    { day: "Montag", focus: "Push", exercises: [{ name: "Push-ups", volume: "4x10" }] },
+    { day: "Dienstag", focus: "Pull", exercises: [{ name: "Pull-ups", volume: "4x6" }] },
+    { day: "Mittwoch", focus: "Recovery", exercises: [{ name: "Mobility", volume: "20 Min" }] },
+    { day: "Donnerstag", focus: "Legs", exercises: [{ name: "Squats", volume: "4x12" }] },
+    { day: "Freitag", focus: "Skill", exercises: [{ name: "Handstand", volume: "15 Min" }] },
+    { day: "Samstag", focus: "Conditioning", exercises: [{ name: "Burpees", volume: "4x12" }] },
+    { day: "Sonntag", focus: "Rest", exercises: [{ name: "Walk", volume: "30 Min" }] }
+  ];
+}
+
 async function createGroup() {
   const db = testEnv.authenticatedContext(ownerUid).firestore();
   const batch = writeBatch(db);
@@ -177,6 +189,22 @@ describe("Firestore access rules", () => {
       achievedSkillIds: ["push-ups"],
       lastAchievedSkillId: "push-ups",
       skillUpdatedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
+  });
+
+  it("allows own weekly plan customization and denies cross-user weekly plan writes", async () => {
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(setDoc(doc(ownerDb, "users", ownerUid, "weeklyPlans", "active"), {
+      planId: "basis",
+      days: sampleWeeklyDays(),
+      updatedAt: serverTimestamp()
+    }));
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertFails(setDoc(doc(memberDb, "users", ownerUid, "weeklyPlans", "active"), {
+      planId: "basis",
+      days: sampleWeeklyDays(),
       updatedAt: serverTimestamp()
     }));
   });

@@ -407,10 +407,13 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .weekly-plan-card { padding: 14px; }
 .weekly-plan-head { display: grid; gap: 6px; margin-bottom: 9px; }
 .weekly-plan-head strong { color: #dde6df; font-size: 12px; }
-.weekly-plan-card ul { margin: 0; padding-left: 16px; display: grid; gap: 6px; color: #c6d1c8; font-size: 10px; }
+.weekly-plan-card ul { margin: 0; padding-left: 0; display: grid; gap: 6px; color: #c6d1c8; font-size: 10px; list-style: none; }
 .weekly-plan-card li::marker { color: var(--green); }
 .weekly-exercise-list li { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
 .weekly-exercise-list li strong { color: var(--green); font: 9px var(--mono); letter-spacing: .03em; white-space: nowrap; }
+.weekly-exercise-name { flex: 1 1 auto; min-width: 0; }
+.weekly-exercise-volume { width: 120px; }
+.weekly-plan-actions { display: flex; align-items: center; gap: 8px; }
 
 /* Leaderboard */
 .leaderboard-panel { overflow: hidden; }
@@ -565,6 +568,10 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
   .admin-member-actions { align-items: flex-start; flex-direction: column; gap: 4px; }
   .admin-skill-editor .skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .weekly-plan-grid { grid-template-columns: 1fr; }
+  .weekly-exercise-list li { align-items: stretch; flex-direction: column; }
+  .weekly-exercise-volume { width: 100%; }
+  .weekly-plan-actions { width: 100%; flex-direction: column; }
+  .weekly-plan-actions .button { width: 100%; }
   .skill-card { min-height: 155px; padding: 11px; }
   .skills-save-bar { bottom: 8px; align-items: flex-start; flex-direction: column; }
   .skills-save-bar .button { width: 100%; }

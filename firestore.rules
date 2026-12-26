@@ -164,6 +164,20 @@ service cloud.firestore {
           && request.resource.data.inviteCode.matches("^[A-HJ-NP-Z2-9]{12}$");
         allow delete: if signedIn() && request.auth.uid == uid;
       }
+
+      match /weeklyPlans/{planDocId} {
+        allow get, list: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(["planId", "days", "updatedAt"])
+          && request.resource.data.planId is string
+          && request.resource.data.planId.size() >= 1
+          && request.resource.data.planId.size() <= 40
+          && request.resource.data.days is list
+          && request.resource.data.days.size() == 7
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     match /groups/{groupId} {

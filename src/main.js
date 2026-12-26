@@ -12,6 +12,9 @@ import {
   removeMember,
   renameGroup,
   rotateInvite,
+  saveUserWeeklyPlan,
+  resetUserWeeklyPlan,
+  getUserWeeklyPlan,
   updateAchievedSkills,
   updateMemberAchievedSkills,
   updateDisplayName
@@ -38,7 +41,8 @@ const state = {
   loadingProgress: { percent: 0, label: "Anwendung wird gestartet" },
   loadError: "",
   mobileNavOpen: false,
-  adminSkillTargetUid: null
+  adminSkillTargetUid: null,
+  weeklyPlanOverride: null
 };
 let authRevision = 0;
 let toastTimer;
@@ -55,6 +59,7 @@ const navigation = [
 
 const LEVEL_WEEKLY_PLANS = [
   {
+    id: "basis",
     maxLevel: 2,
     title: "Basis-Wochenplan",
     goal: "Technik festigen, Grundkraft aufbauen und die Belastung sauber vertragen.",
@@ -128,6 +133,7 @@ const LEVEL_WEEKLY_PLANS = [
     ]
   },
   {
+    id: "fortgeschritten",
     maxLevel: 4,
     title: "Fortgeschrittenen-Wochenplan",
     goal: "Kraft und Skill-Kontrolle zusammenführen, Volumen kontrolliert steigern.",
@@ -202,6 +208,7 @@ const LEVEL_WEEKLY_PLANS = [
     ]
   },
   {
+    id: "elite",
     maxLevel: 7,
     title: "Elite-Wochenplan",
     goal: "High-Skill-Leistung maximieren und Regeneration aktiv steuern.",
@@ -279,6 +286,49 @@ const LEVEL_WEEKLY_PLANS = [
 
 function getWeeklyPlan(levelNumber) {
   return LEVEL_WEEKLY_PLANS.find((plan) => levelNumber <= plan.maxLevel) || LEVEL_WEEKLY_PLANS[LEVEL_WEEKLY_PLANS.length - 1];
+}
+
+function cloneWeeklyPlan(plan) {
+  return {
+    ...plan,
+    days: plan.days.map((day) => ({
+      day: day.day,
+      focus: day.focus,
+      exercises: day.exercises.map((exercise) => ({ name: exercise.name, volume: exercise.volume }))
+    }))
+  };
+}
+
+function getRenderedWeeklyPlan(levelNumber) {
+  const defaultPlan = cloneWeeklyPlan(getWeeklyPlan(levelNumber));
+  const override = state.weeklyPlanOverride;
+  if (!override || override.planId !== defaultPlan.id || !Array.isArray(override.days) || override.days.length !== defaultPlan.days.length) {
+    return defaultPlan;
+  }
+  defaultPlan.days = defaultPlan.days.map((day, dayIndex) => {
+    const overrideDay = override.days[dayIndex];
+    if (!overrideDay || !Array.isArray(overrideDay.exercises) || overrideDay.exercises.length !== day.exercises.length) return day;
+    return {
+      ...day,
+      focus: overrideDay.focus || day.focus,
+      exercises: day.exercises.map((exercise, exerciseIndex) => ({
+        name: overrideDay.exercises[exerciseIndex]?.name || exercise.name,
+        volume: overrideDay.exercises[exerciseIndex]?.volume || exercise.volume
+      }))
+    };
+  });
+  return defaultPlan;
+}
+
+function readWeeklyPlanFromForm(formData, basePlan) {
+  return basePlan.days.map((day, dayIndex) => ({
+    day: day.day,
+    focus: String(formData.get(`focus-${dayIndex}`) || "").trim(),
+    exercises: day.exercises.map((_, exerciseIndex) => ({
+      name: String(formData.get(`exercise-name-${dayIndex}-${exerciseIndex}`) || "").trim(),
+      volume: String(formData.get(`exercise-volume-${dayIndex}-${exerciseIndex}`) || "").trim()
+    }))
+  }));
 }
 
 function escapeHtml(value = "") {
@@ -554,11 +604,14 @@ function renderSkills() {
 
 function renderWeeklyPlan() {
   const level = getLevel(state.profile.achievedSkillIds);
-  const plan = getWeeklyPlan(level.level);
+  const plan = getRenderedWeeklyPlan(level.level);
   return `<section class="page-content">
     <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> WOCHENPLAN</p><h1>Wochenplan<span class="heading-dot">.</span></h1><p class="muted">Dein Plan passt sich automatisch an dein aktuelles Level an.</p></div><div class="weekly-level-chip">${badgeMarkup(state.profile.achievedSkillIds, true)}<span>Level ${level.level}</span></div></div>
     <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(plan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(plan.goal)}</p></article>
-    <div class="weekly-plan-grid">${plan.days.map((item) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><strong>${escapeHtml(item.focus)}</strong></div><ul class="weekly-exercise-list">${item.exercises.map((exercise) => `<li><span>${escapeHtml(exercise.name)}</span><strong>${escapeHtml(exercise.volume)}</strong></li>`).join("")}</ul></article>`).join("")}</div>
+    <form data-form="weekly-plan">
+      <div class="weekly-plan-grid">${plan.days.map((item, dayIndex) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list">${item.exercises.map((exercise, exerciseIndex) => `<li><input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.name)}" required><input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.volume)}" required></li>`).join("")}</ul></article>`).join("")}</div>
+      <div class="skills-save-bar"><p>Du kannst den levelbasierten Plan anpassen und speichern.</p><div class="weekly-plan-actions"><button class="button button--secondary" type="button" data-action="reset-weekly-plan">Zurück auf Standard</button><button class="button button--primary" type="submit">Wochenplan speichern <span aria-hidden="true">→</span></button></div></div>
+    </form>
   </section>`;
 }
 
@@ -766,6 +819,7 @@ function setFormBusy(form, busy, originalLabel = "") {
 async function refreshWorkspace(initialProfile = null) {
   const profile = initialProfile ?? await getProfile(state.user.uid);
   state.profile = profile;
+  state.weeklyPlanOverride = await getUserWeeklyPlan(state.user.uid);
   if (!profile.groupId) {
     state.group = null;
     state.members = [];
@@ -846,6 +900,7 @@ function attachAuthListener() {
     state.invitesError = "";
     state.invitesLoadVersion += 1;
     state.loadError = "";
+    state.weeklyPlanOverride = null;
     if (!user) {
       clearAvatarCache();
       state.loading = false;
@@ -914,6 +969,16 @@ async function handleSubmit(event) {
       render();
       showToast("Deine Skill-Auswahl und dein Level wurden aktualisiert.");
       return;
+    } else if (formType === "weekly-plan") {
+      const currentLevel = getLevel(state.profile.achievedSkillIds);
+      const basePlan = getRenderedWeeklyPlan(currentLevel.level);
+      const days = readWeeklyPlanFromForm(formData, basePlan);
+      await saveUserWeeklyPlan(state.user.uid, basePlan.id, days);
+      state.weeklyPlanOverride = { planId: basePlan.id, days };
+      state.view = "weekly-plan";
+      render();
+      showToast("Dein Wochenplan wurde gespeichert.");
+      return;
     } else if (formType === "admin-member-skills") {
       const memberUid = String(formData.get("memberUid") || "");
       if (!memberUid || memberUid === state.user.uid) throw new Error("Bitte wähle ein Mitglied aus.");
@@ -978,6 +1043,17 @@ async function handleClick(event) {
       showToast("Deine Gruppendaten sind aktuell.");
     } catch (error) {
       console.error("Aktualisieren ist fehlgeschlagen.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "reset-weekly-plan") {
+    try {
+      await resetUserWeeklyPlan(state.user.uid);
+      state.weeklyPlanOverride = null;
+      state.view = "weekly-plan";
+      render();
+      showToast("Der Wochenplan wurde auf den Level-Standard zurückgesetzt.");
+    } catch (error) {
+      console.error("Wochenplan konnte nicht zurückgesetzt werden.", error);
       showToast(friendlyError(error), true);
     }
   } else if (action === "retry-load") {

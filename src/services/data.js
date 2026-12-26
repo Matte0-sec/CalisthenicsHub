@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -17,6 +18,7 @@ import { SKILL_IDS } from "../data/skills.js";
 const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const DELETE_BATCH_SIZE = 10;
 const MEMBER_DELETE_BATCH_SIZE = 5;
+const WEEKLY_PLAN_DOC_ID = "active";
 
 function createInviteCode() {
   const random = new Uint8Array(12);
@@ -29,6 +31,32 @@ function requireValidSkillIds(skillIds) {
     throw new Error("Die Skill-Auswahl enthält einen ungültigen Eintrag.");
   }
   return [...new Set(skillIds)];
+}
+
+function requireValidWeeklyPlanDays(days) {
+  if (!Array.isArray(days) || days.length !== 7) {
+    throw new Error("Der Wochenplan muss aus genau 7 Tagen bestehen.");
+  }
+  const normalizedDays = days.map((day) => {
+    if (!day || typeof day !== "object") throw new Error("Ungültiger Wochenplan-Tag.");
+    const dayName = String(day.day || "").trim();
+    const focus = String(day.focus || "").trim();
+    const exercises = Array.isArray(day.exercises) ? day.exercises : [];
+    if (!dayName || !focus) throw new Error("Jeder Wochenplan-Tag benötigt einen Namen und Fokus.");
+    if (!exercises.length) throw new Error("Jeder Wochenplan-Tag benötigt mindestens eine Übung.");
+    return {
+      day: dayName,
+      focus,
+      exercises: exercises.map((exercise) => {
+        if (!exercise || typeof exercise !== "object") throw new Error("Ungültiger Übungseintrag im Wochenplan.");
+        const name = String(exercise.name || "").trim();
+        const volume = String(exercise.volume || "").trim();
+        if (!name || !volume) throw new Error("Jede Übung benötigt Name und Wiederholungen.");
+        return { name, volume };
+      })
+    };
+  });
+  return normalizedDays;
 }
 
 export async function getProfile(uid) {
@@ -73,6 +101,31 @@ export async function updateAchievedSkills(uid, skillIds) {
 
 export async function updateMemberAchievedSkills(memberUid, skillIds) {
   await updateSkillsForUser(memberUid, skillIds);
+}
+
+export async function getUserWeeklyPlan(uid) {
+  const snapshot = await getDoc(doc(db, "users", uid, "weeklyPlans", WEEKLY_PLAN_DOC_ID));
+  if (!snapshot.exists()) return null;
+  const data = snapshot.data();
+  return {
+    planId: String(data.planId || "").trim(),
+    days: requireValidWeeklyPlanDays(data.days || [])
+  };
+}
+
+export async function saveUserWeeklyPlan(uid, planId, days) {
+  const normalizedPlanId = String(planId || "").trim();
+  if (!normalizedPlanId) throw new Error("Der Plan konnte nicht gespeichert werden: ungültige Plan-ID.");
+  const normalizedDays = requireValidWeeklyPlanDays(days);
+  await setDoc(doc(db, "users", uid, "weeklyPlans", WEEKLY_PLAN_DOC_ID), {
+    planId: normalizedPlanId,
+    days: normalizedDays,
+    updatedAt: serverTimestamp()
+  });
+}
+
+export async function resetUserWeeklyPlan(uid) {
+  await deleteDoc(doc(db, "users", uid, "weeklyPlans", WEEKLY_PLAN_DOC_ID));
 }
 
 export async function createGroup(uid, groupName) {
