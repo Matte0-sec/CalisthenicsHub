@@ -47,7 +47,8 @@ const state = {
   adminWeeklyPlanOverride: null,
   adminWeeklyPlanLoading: false,
   adminWeeklyPlanError: "",
-  adminWeeklyPlanLoadVersion: 0
+  adminWeeklyPlanLoadVersion: 0,
+  adminEditorMode: null
 };
 let authRevision = 0;
 let toastTimer;
@@ -674,8 +675,12 @@ function renderAdmin() {
   const activeInvite = state.invites[0];
   const removable = getSortedMembers().filter((member) => member.uid !== state.user.uid && member.uid !== state.group.ownerUid);
   const editableMembers = getSortedMembers().filter((member) => member.uid !== state.user.uid);
-  const skillTarget = editableMembers.find((member) => member.uid === state.adminSkillTargetUid) || editableMembers[0] || null;
-  const weeklyPlanTarget = editableMembers.find((member) => member.uid === state.adminWeeklyPlanTargetUid) || editableMembers[0] || null;
+  const skillTarget = state.adminEditorMode === "skills"
+    ? editableMembers.find((member) => member.uid === state.adminSkillTargetUid) || null
+    : null;
+  const weeklyPlanTarget = state.adminEditorMode === "weekly-plan"
+    ? editableMembers.find((member) => member.uid === state.adminWeeklyPlanTargetUid) || null
+    : null;
   const weeklyPlanLevel = weeklyPlanTarget ? getLevel(weeklyPlanTarget.achievedSkillIds) : null;
   const weeklyPlan = weeklyPlanTarget
     ? applyWeeklyPlanOverride(weeklyPlanLevel.level, state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? state.adminWeeklyPlanOverride : null)
@@ -871,12 +876,14 @@ async function refreshWorkspace(initialProfile = null) {
   }));
   if (state.adminSkillTargetUid && !state.members.some((member) => member.uid === state.adminSkillTargetUid)) {
     state.adminSkillTargetUid = null;
+    if (state.adminEditorMode === "skills") state.adminEditorMode = null;
   }
   if (state.adminWeeklyPlanTargetUid && !state.members.some((member) => member.uid === state.adminWeeklyPlanTargetUid)) {
     state.adminWeeklyPlanTargetUid = null;
     state.adminWeeklyPlanOverride = null;
     state.adminWeeklyPlanError = "";
     state.adminWeeklyPlanLoading = false;
+    if (state.adminEditorMode === "weekly-plan") state.adminEditorMode = null;
   }
   setLoadingProgress(90, "Trainingsbereich ist bereit");
 }
@@ -957,6 +964,7 @@ function attachAuthListener() {
     state.adminWeeklyPlanLoading = false;
     state.adminWeeklyPlanError = "";
     state.adminWeeklyPlanLoadVersion = 0;
+    state.adminEditorMode = null;
     if (!user) {
       clearAvatarCache();
       state.loading = false;
@@ -1049,6 +1057,7 @@ async function handleSubmit(event) {
       state.adminWeeklyPlanTargetUid = memberUid;
       state.adminWeeklyPlanOverride = { planId: basePlan.id, days };
       state.adminWeeklyPlanError = "";
+      state.adminEditorMode = "weekly-plan";
       state.view = "admin";
       render();
       showToast(`Wochenplan von ${member.displayName} wurde gespeichert.`);
@@ -1059,6 +1068,7 @@ async function handleSubmit(event) {
       const selectedSkills = formData.getAll("skills").map(String);
       await updateMemberAchievedSkills(memberUid, selectedSkills);
       state.adminSkillTargetUid = memberUid;
+      state.adminEditorMode = "skills";
       await refreshWorkspace();
       state.view = "admin";
       render();
@@ -1192,11 +1202,13 @@ async function handleClick(event) {
     const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
     if (!member || member.uid === state.user.uid) return;
     state.adminSkillTargetUid = member.uid;
+    state.adminEditorMode = "skills";
     state.view = "admin";
     render();
   } else if (action === "edit-member-weekly-plan") {
     const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
     if (!member || member.uid === state.user.uid) return;
+    state.adminEditorMode = "weekly-plan";
     state.view = "admin";
     await loadAdminMemberWeeklyPlan(member.uid);
   } else if (action === "reset-member-weekly-plan") {
@@ -1208,6 +1220,7 @@ async function handleClick(event) {
         state.adminWeeklyPlanOverride = null;
         state.adminWeeklyPlanError = "";
       }
+      state.adminEditorMode = "weekly-plan";
       state.view = "admin";
       render();
       showToast(`Wochenplan von ${member.displayName} wurde auf Standard zurückgesetzt.`);
