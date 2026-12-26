@@ -676,10 +676,10 @@ function renderAdmin() {
   const removable = getSortedMembers().filter((member) => member.uid !== state.user.uid && member.uid !== state.group.ownerUid);
   const editableMembers = getSortedMembers().filter((member) => member.uid !== state.user.uid);
   const skillTarget = state.adminEditorMode === "skills"
-    ? editableMembers.find((member) => member.uid === state.adminSkillTargetUid) || null
+    ? editableMembers.find((member) => member.uid === state.adminSkillTargetUid) || editableMembers[0] || null
     : null;
   const weeklyPlanTarget = state.adminEditorMode === "weekly-plan"
-    ? editableMembers.find((member) => member.uid === state.adminWeeklyPlanTargetUid) || null
+    ? editableMembers.find((member) => member.uid === state.adminWeeklyPlanTargetUid) || editableMembers[0] || null
     : null;
   const weeklyPlanLevel = weeklyPlanTarget ? getLevel(weeklyPlanTarget.achievedSkillIds) : null;
   const weeklyPlan = weeklyPlanTarget
@@ -1209,7 +1209,12 @@ async function handleClick(event) {
     const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
     if (!member || member.uid === state.user.uid) return;
     state.adminEditorMode = "weekly-plan";
+    state.adminWeeklyPlanTargetUid = member.uid;
+    state.adminWeeklyPlanLoading = true;
+    state.adminWeeklyPlanError = "";
+    state.adminWeeklyPlanOverride = null;
     state.view = "admin";
+    render();
     await loadAdminMemberWeeklyPlan(member.uid);
   } else if (action === "reset-member-weekly-plan") {
     const member = state.members.find((candidate) => candidate.uid === actionButton.dataset.uid);
