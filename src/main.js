@@ -52,6 +52,7 @@ const state = {
 };
 let authRevision = 0;
 let toastTimer;
+const MEMBER_PLAN_LOAD_TIMEOUT_MS = 7000;
 
 const navigation = [
   ["dashboard", "⌂", "Dashboard"],
@@ -729,12 +730,14 @@ function renderAdmin() {
         </form>
       </article>` : ""}
       ${weeklyPlanTarget ? `<article class="panel admin-panel admin-weekly-plan-editor"><div class="panel-heading"><div><p class="eyebrow">WOCHENPLAN-VERWALTUNG</p><h2>${escapeHtml(weeklyPlanTarget.displayName)}</h2></div><span class="toolbar-count">LEVEL ${weeklyPlanLevel.level}</span></div>
-        ${state.adminWeeklyPlanLoading && state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? `<p class="empty-note">Wochenplan wird geladen …</p>` : state.adminWeeklyPlanError && state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? `<p class="empty-note">${escapeHtml(state.adminWeeklyPlanError)}</p>` : `<form data-form="admin-member-weekly-plan">
+        ${state.adminWeeklyPlanLoading && state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? `<p class="empty-note">Gespeicherter Plan wird geladen … Standard-Plan ist bereits editierbar.</p>` : ""}
+        ${state.adminWeeklyPlanError && state.adminWeeklyPlanTargetUid === weeklyPlanTarget.uid ? `<p class="empty-note">${escapeHtml(state.adminWeeklyPlanError)}</p>` : ""}
+        <form data-form="admin-member-weekly-plan">
           <input type="hidden" name="memberUid" value="${escapeHtml(weeklyPlanTarget.uid)}">
           <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(weeklyPlan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(weeklyPlan.goal)}</p></article>
           <div class="weekly-plan-grid">${weeklyPlan.days.map((item, dayIndex) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list">${item.exercises.map((exercise, exerciseIndex) => `<li><input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.name)}" required><input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.volume)}" required></li>`).join("")}</ul></article>`).join("")}</div>
           <div class="skills-save-bar"><p>Der Plan bleibt levelbasiert, kann aber pro Mitglied individuell angepasst werden.</p><div class="weekly-plan-actions"><button class="button button--secondary" type="button" data-action="reset-member-weekly-plan" data-uid="${escapeHtml(weeklyPlanTarget.uid)}">Standard wiederherstellen</button><button class="button button--primary" type="submit">Mitglieds-Plan speichern <span aria-hidden="true">→</span></button></div></div>
-        </form>`}
+        </form>
       </article>` : ""}
       <article class="panel admin-panel admin-danger"><p class="eyebrow">GEFAHRENBEREICH</p><h2>Gruppe löschen</h2><p class="muted">Löscht die Gruppe, alle Einladungscodes und entfernt alle Mitglieder. Profile und Skills bleiben erhalten. Das kann nicht rückgängig gemacht werden.</p>
         <button class="button button--danger" type="button" data-action="delete-group">Gruppe endgültig löschen</button>
@@ -824,7 +827,8 @@ function friendlyError(error) {
     "auth/network-request-failed": "Keine Verbindung zu Firebase. Prüfe deine Internetverbindung.",
     "auth/too-many-requests": "Zu viele Versuche. Bitte warte kurz und versuche es erneut.",
     "permission-denied": "Firebase hat den Zugriff verweigert. Prüfe, ob die aktuellen Security Rules veröffentlicht sind.",
-    "storage/unauthorized": "Der Bildzugriff wurde durch die Storage Security Rules abgelehnt."
+    "storage/unauthorized": "Der Bildzugriff wurde durch die Storage Security Rules abgelehnt.",
+    "operation-timeout": "Laden hat zu lange gedauert. Der Standard-Plan wird angezeigt."
   };
   return messages[code] || error?.message || "Die Aktion ist fehlgeschlagen. Bitte versuche es erneut.";
 }
@@ -930,7 +934,16 @@ async function loadAdminInvites() {
     state.adminWeeklyPlanOverride = null;
     if (state.view === "admin") render();
     try {
-      const plan = await getUserWeeklyPlan(memberUid);
+      const plan = await Promise.race([
+        getUserWeeklyPlan(memberUid),
+        new Promise((_, reject) => {
+          window.setTimeout(() => {
+            const timeoutError = new Error("Wochenplan konnte nicht rechtzeitig geladen werden.");
+            timeoutError.code = "operation-timeout";
+            reject(timeoutError);
+          }, MEMBER_PLAN_LOAD_TIMEOUT_MS);
+        })
+      ]);
       if (loadVersion !== state.adminWeeklyPlanLoadVersion || state.adminWeeklyPlanTargetUid !== memberUid) return;
       state.adminWeeklyPlanOverride = plan;
     } catch (error) {
