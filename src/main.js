@@ -313,14 +313,14 @@ function applyWeeklyPlanOverride(levelNumber, override) {
   }
   defaultPlan.days = defaultPlan.days.map((day, dayIndex) => {
     const overrideDay = override.days[dayIndex];
-    if (!overrideDay || !Array.isArray(overrideDay.exercises) || overrideDay.exercises.length !== day.exercises.length) return day;
+    if (!overrideDay || !Array.isArray(overrideDay.exercises) || !overrideDay.exercises.length) return day;
     return {
       ...day,
       focus: overrideDay.focus || day.focus,
-      exercises: day.exercises.map((exercise, exerciseIndex) => ({
-        name: overrideDay.exercises[exerciseIndex]?.name || exercise.name,
-        volume: overrideDay.exercises[exerciseIndex]?.volume || exercise.volume
-      }))
+      exercises: overrideDay.exercises.map((exercise, exerciseIndex) => ({
+        name: exercise?.name || day.exercises[exerciseIndex]?.name || "",
+        volume: exercise?.volume || day.exercises[exerciseIndex]?.volume || ""
+      })).filter((exercise) => exercise.name && exercise.volume)
     };
   });
   return defaultPlan;
@@ -330,14 +330,23 @@ function getRenderedWeeklyPlan(levelNumber) {
   return applyWeeklyPlanOverride(levelNumber, state.weeklyPlanOverride);
 }
 
-function readWeeklyPlanFromForm(formData, basePlan) {
+function createWeeklyExerciseRow(dayIndex, name = "", volume = "") {
+  return `<li class="weekly-exercise-row" data-day-index="${dayIndex}"><input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}" value="${escapeHtml(name)}" required><input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}" value="${escapeHtml(volume)}" required><button class="text-button danger-button weekly-exercise-remove" type="button" data-action="remove-weekly-exercise">Feld entfernen</button></li>`;
+}
+
+function renderWeeklyPlanDayCard(item, dayIndex) {
+  return `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list" data-day-index="${dayIndex}">${item.exercises.map((exercise) => createWeeklyExerciseRow(dayIndex, exercise.name, exercise.volume)).join("")}</ul><button class="text-button weekly-exercise-add" type="button" data-action="add-weekly-exercise" data-day-index="${dayIndex}">+ Übung hinzufügen</button></article>`;
+}
+
+function readWeeklyPlanFromForm(form, basePlan) {
+  const formData = new FormData(form);
   return basePlan.days.map((day, dayIndex) => ({
     day: day.day,
     focus: String(formData.get(`focus-${dayIndex}`) || "").trim(),
-    exercises: day.exercises.map((_, exerciseIndex) => ({
-      name: String(formData.get(`exercise-name-${dayIndex}-${exerciseIndex}`) || "").trim(),
-      volume: String(formData.get(`exercise-volume-${dayIndex}-${exerciseIndex}`) || "").trim()
-    }))
+    exercises: [...form.querySelectorAll(`.weekly-exercise-list[data-day-index="${dayIndex}"] .weekly-exercise-row`)].map((row) => ({
+      name: String(row.querySelector(".weekly-exercise-name")?.value || "").trim(),
+      volume: String(row.querySelector(".weekly-exercise-volume")?.value || "").trim()
+    })).filter((exercise) => exercise.name && exercise.volume)
   }));
 }
 
@@ -619,7 +628,7 @@ function renderWeeklyPlan() {
     <div class="page-heading"><div><p class="eyebrow">DEIN TRAININGSSTAND <span class="heading-slash">/</span> WOCHENPLAN</p><h1>Wochenplan<span class="heading-dot">.</span></h1><p class="muted">Dein Plan passt sich automatisch an dein aktuelles Level an.</p></div><div class="weekly-level-chip">${badgeMarkup(state.profile.achievedSkillIds, true)}<span>Level ${level.level}</span></div></div>
     <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(plan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(plan.goal)}</p></article>
     <form data-form="weekly-plan">
-      <div class="weekly-plan-grid">${plan.days.map((item, dayIndex) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list">${item.exercises.map((exercise, exerciseIndex) => `<li><input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.name)}" required><input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.volume)}" required></li>`).join("")}</ul></article>`).join("")}</div>
+      <div class="weekly-plan-grid">${plan.days.map((item, dayIndex) => renderWeeklyPlanDayCard(item, dayIndex)).join("")}</div>
       <div class="skills-save-bar"><p>Du kannst den levelbasierten Plan anpassen und speichern.</p><div class="weekly-plan-actions"><button class="button button--secondary" type="button" data-action="reset-weekly-plan">Zurück auf Standard</button><button class="button button--primary" type="submit">Wochenplan speichern <span aria-hidden="true">→</span></button></div></div>
     </form>
   </section>`;
@@ -735,7 +744,7 @@ function renderAdmin() {
         <form data-form="admin-member-weekly-plan">
           <input type="hidden" name="memberUid" value="${escapeHtml(weeklyPlanTarget.uid)}">
           <article class="panel weekly-plan-summary"><p class="eyebrow">${escapeHtml(weeklyPlan.title)}</p><h2>Fokus dieser Woche</h2><p>${escapeHtml(weeklyPlan.goal)}</p></article>
-          <div class="weekly-plan-grid">${weeklyPlan.days.map((item, dayIndex) => `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list">${item.exercises.map((exercise, exerciseIndex) => `<li><input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.name)}" required><input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}-${exerciseIndex}" value="${escapeHtml(exercise.volume)}" required></li>`).join("")}</ul></article>`).join("")}</div>
+          <div class="weekly-plan-grid">${weeklyPlan.days.map((item, dayIndex) => renderWeeklyPlanDayCard(item, dayIndex)).join("")}</div>
           <div class="skills-save-bar"><p>Der Plan bleibt levelbasiert, kann aber pro Mitglied individuell angepasst werden.</p><div class="weekly-plan-actions"><button class="button button--secondary" type="button" data-action="reset-member-weekly-plan" data-uid="${escapeHtml(weeklyPlanTarget.uid)}">Standard wiederherstellen</button><button class="button button--primary" type="submit">Mitglieds-Plan speichern <span aria-hidden="true">→</span></button></div></div>
         </form>
       </article>` : ""}
@@ -1049,7 +1058,7 @@ async function handleSubmit(event) {
     } else if (formType === "weekly-plan") {
       const currentLevel = getLevel(state.profile.achievedSkillIds);
       const basePlan = getRenderedWeeklyPlan(currentLevel.level);
-      const days = readWeeklyPlanFromForm(formData, basePlan);
+      const days = readWeeklyPlanFromForm(form, basePlan);
       await saveUserWeeklyPlan(state.user.uid, basePlan.id, days);
       state.weeklyPlanOverride = { planId: basePlan.id, days };
       state.view = "weekly-plan";
@@ -1065,7 +1074,7 @@ async function handleSubmit(event) {
         memberLevel.level,
         state.adminWeeklyPlanTargetUid === memberUid ? state.adminWeeklyPlanOverride : null
       );
-      const days = readWeeklyPlanFromForm(formData, basePlan);
+      const days = readWeeklyPlanFromForm(form, basePlan);
       await saveUserWeeklyPlan(memberUid, basePlan.id, days);
       state.adminWeeklyPlanTargetUid = memberUid;
       state.adminWeeklyPlanOverride = { planId: basePlan.id, days };
@@ -1153,6 +1162,21 @@ async function handleClick(event) {
       console.error("Wochenplan konnte nicht zurückgesetzt werden.", error);
       showToast(friendlyError(error), true);
     }
+  } else if (action === "add-weekly-exercise") {
+    const dayIndex = Number(actionButton.dataset.dayIndex);
+    if (!Number.isInteger(dayIndex) || dayIndex < 0) return;
+    const list = root.querySelector(`.weekly-exercise-list[data-day-index="${dayIndex}"]`);
+    if (!list) return;
+    list.insertAdjacentHTML("beforeend", createWeeklyExerciseRow(dayIndex));
+  } else if (action === "remove-weekly-exercise") {
+    const row = actionButton.closest(".weekly-exercise-row");
+    const list = row?.closest(".weekly-exercise-list");
+    if (!row || !list) return;
+    if (list.querySelectorAll(".weekly-exercise-row").length <= 1) {
+      showToast("Jeder Tag braucht mindestens eine Übung.", true);
+      return;
+    }
+    row.remove();
   } else if (action === "retry-load") {
     state.loadError = "";
     state.loading = true;

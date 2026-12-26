@@ -413,6 +413,8 @@ code { font-family: var(--mono); overflow-wrap: anywhere; }
 .weekly-exercise-list li strong { color: var(--green); font: 9px var(--mono); letter-spacing: .03em; white-space: nowrap; }
 .weekly-exercise-name { flex: 1 1 auto; min-width: 0; }
 .weekly-exercise-volume { width: 100%; }
+.weekly-exercise-remove { align-self: flex-start; font-size: 9px; }
+.weekly-exercise-add { margin-top: 8px; font-size: 9px; }
 .weekly-plan-actions { display: flex; align-items: center; gap: 8px; }
 
 /* Leaderboard */
