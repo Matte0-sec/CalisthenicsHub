@@ -423,9 +423,19 @@ function getRenderedWeeklyPlan(levelNumber, achievedSkillIds, override = state.w
 function normalizeExerciseImageUrl(value, throwOnInvalid = false) {
   const imageUrl = String(value || "").trim();
   if (!imageUrl) return "";
-  if (/^https?:\/\//i.test(imageUrl)) return imageUrl;
-  if (throwOnInvalid) throw new Error("Bild-URLs müssen mit http:// oder https:// beginnen.");
-  return "";
+  try {
+    const parsedUrl = new URL(imageUrl);
+    if (!/^https?:$/i.test(parsedUrl.protocol)) {
+      if (throwOnInvalid) throw new Error("Bild-URLs müssen mit http:// oder https:// beginnen.");
+      return "";
+    }
+    return parsedUrl.toString();
+  } catch (error) {
+    if (throwOnInvalid) {
+      throw new Error("Bitte gib eine gültige Bild-URL mit http:// oder https:// ein.");
+    }
+    return "";
+  }
 }
 
 function createWeeklyExerciseRow(dayIndex, name = "", volume = "", imageUrl = "") {
@@ -433,8 +443,9 @@ function createWeeklyExerciseRow(dayIndex, name = "", volume = "", imageUrl = ""
   return `<li class="weekly-exercise-row" data-day-index="${dayIndex}">
     <input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}" value="${escapeHtml(name)}" placeholder="Übung" required>
     <input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}" value="${escapeHtml(volume)}" placeholder="Wiederholungen / Zeit" required>
-    <input class="text-input weekly-exercise-image-url" name="exercise-image-${dayIndex}" value="${escapeHtml(normalizedImageUrl)}" placeholder="Bild-URL (optional, https://...)" inputmode="url">
-    <div class="weekly-exercise-image-preview${normalizedImageUrl ? "" : " is-hidden"}">${normalizedImageUrl ? `<img class="weekly-exercise-image" src="${escapeHtml(normalizedImageUrl)}" alt="Übungsbild">` : ""}</div>
+    <input type="hidden" class="weekly-exercise-image-url" name="exercise-image-${dayIndex}" value="${escapeHtml(normalizedImageUrl)}">
+    <button class="text-button weekly-exercise-image-button" type="button" data-action="toggle-weekly-exercise-image">${normalizedImageUrl ? "Bild anzeigen" : "Bild hinzufügen"}</button>
+    <div class="weekly-exercise-image-preview is-hidden"></div>
     <button class="text-button danger-button weekly-exercise-remove" type="button" data-action="remove-weekly-exercise">Feld entfernen</button>
   </li>`;
 }
@@ -461,18 +472,53 @@ function readWeeklyPlanFromForm(form, basePlan) {
   return days;
 }
 
-function updateWeeklyExercisePreview(row) {
+function loadExerciseImage(imageUrl) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.className = "weekly-exercise-image";
+    image.alt = "Übungsbild";
+    image.referrerPolicy = "no-referrer";
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Übungsbild konnte nicht geladen werden."));
+    image.src = imageUrl;
+  });
+}
+
+async function updateWeeklyExercisePreview(row) {
   const imageInput = row?.querySelector(".weekly-exercise-image-url");
   const preview = row?.querySelector(".weekly-exercise-image-preview");
-  if (!imageInput || !preview) return;
+  if (!imageInput || !preview) return false;
   const imageUrl = normalizeExerciseImageUrl(imageInput.value);
   if (!imageUrl) {
     preview.classList.add("is-hidden");
     preview.innerHTML = "";
-    return;
+    return false;
   }
   preview.classList.remove("is-hidden");
-  preview.innerHTML = `<img class="weekly-exercise-image" src="${escapeHtml(imageUrl)}" alt="Übungsbild">`;
+  preview.innerHTML = `<p class="weekly-exercise-image-hint">Bild wird geladen …</p>`;
+  try {
+    const image = await loadExerciseImage(imageUrl);
+    preview.innerHTML = "";
+    preview.append(image);
+    return true;
+  } catch (error) {
+    preview.classList.add("is-hidden");
+    preview.innerHTML = "";
+    return false;
+  }
+}
+
+function updateWeeklyExerciseImageButton(row) {
+  const imageInput = row?.querySelector(".weekly-exercise-image-url");
+  const preview = row?.querySelector(".weekly-exercise-image-preview");
+  const button = row?.querySelector(".weekly-exercise-image-button");
+  if (!imageInput || !preview || !button) return;
+  const hasImage = Boolean(normalizeExerciseImageUrl(imageInput.value));
+  if (!hasImage) {
+    button.textContent = "Bild hinzufügen";
+    return;
+  }
+  button.textContent = preview.classList.contains("is-hidden") ? "Bild anzeigen" : "Bild ausblenden";
 }
 
 function escapeHtml(value = "") {
@@ -1417,6 +1463,38 @@ async function handleClick(event) {
     const list = root.querySelector(`.weekly-exercise-list[data-day-index="${dayIndex}"]`);
     if (!list) return;
     list.insertAdjacentHTML("beforeend", createWeeklyExerciseRow(dayIndex));
+  } else if (action === "toggle-weekly-exercise-image") {
+    const row = actionButton.closest(".weekly-exercise-row");
+    const imageInput = row?.querySelector(".weekly-exercise-image-url");
+    const preview = row?.querySelector(".weekly-exercise-image-preview");
+    if (!row || !imageInput || !preview) return;
+    const currentImageUrl = normalizeExerciseImageUrl(imageInput.value);
+    if (!currentImageUrl) {
+      const enteredUrl = window.prompt("Füge eine Bild-URL ein (http:// oder https://):", "");
+      if (enteredUrl === null) return;
+      try {
+        imageInput.value = normalizeExerciseImageUrl(enteredUrl, true);
+      } catch (error) {
+        showToast(friendlyError(error), true);
+        return;
+      }
+      const loaded = await updateWeeklyExercisePreview(row);
+      if (!loaded) {
+        imageInput.value = "";
+        showToast("Das Bild konnte nicht geladen werden. Nutze bitte einen direkten Bildlink (z. B. .jpg, .png, .webp).", true);
+      }
+      updateWeeklyExerciseImageButton(row);
+      return;
+    }
+    if (preview.classList.contains("is-hidden")) {
+      const loaded = await updateWeeklyExercisePreview(row);
+      if (!loaded) {
+        showToast("Das gespeicherte Bild konnte nicht geladen werden. Bitte setze einen neuen Bildlink.", true);
+      }
+    } else {
+      preview.classList.add("is-hidden");
+    }
+    updateWeeklyExerciseImageButton(row);
   } else if (action === "remove-weekly-exercise") {
     const row = actionButton.closest(".weekly-exercise-row");
     const list = row?.closest(".weekly-exercise-list");
@@ -1572,21 +1650,11 @@ function handleChange(event) {
     skillCard.classList.toggle("skill-card--achieved", skillCheckbox.checked);
     return;
   }
-  const imageInput = event.target.closest(".weekly-exercise-image-url");
-  if (!imageInput) return;
-  updateWeeklyExercisePreview(imageInput.closest(".weekly-exercise-row"));
-}
-
-function handleInput(event) {
-  const imageInput = event.target.closest(".weekly-exercise-image-url");
-  if (!imageInput) return;
-  updateWeeklyExercisePreview(imageInput.closest(".weekly-exercise-row"));
 }
 
 root.addEventListener("submit", handleSubmit);
 root.addEventListener("click", handleClick);
 root.addEventListener("change", handleChange);
-root.addEventListener("input", handleInput);
 
 if (firebaseConfigured) {
   attachAuthListener();
