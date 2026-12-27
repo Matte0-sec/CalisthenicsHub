@@ -359,7 +359,11 @@ function cloneWeeklyPlan(plan) {
     days: plan.days.map((day) => ({
       day: day.day,
       focus: day.focus,
-      exercises: day.exercises.map((exercise) => ({ name: exercise.name, volume: exercise.volume }))
+      exercises: day.exercises.map((exercise) => ({
+        name: exercise.name,
+        volume: exercise.volume,
+        ...(exercise.imageUrl ? { imageUrl: exercise.imageUrl } : {})
+      }))
     }))
   };
 }
@@ -377,7 +381,8 @@ function applyWeeklyPlanOverride(levelNumber, override) {
       focus: overrideDay.focus || day.focus,
       exercises: overrideDay.exercises.map((exercise, exerciseIndex) => ({
         name: exercise?.name || day.exercises[exerciseIndex]?.name || "",
-        volume: exercise?.volume || day.exercises[exerciseIndex]?.volume || ""
+        volume: exercise?.volume || day.exercises[exerciseIndex]?.volume || "",
+        imageUrl: exercise?.imageUrl || day.exercises[exerciseIndex]?.imageUrl || ""
       })).filter((exercise) => exercise.name && exercise.volume)
     };
   });
@@ -415,12 +420,27 @@ function getRenderedWeeklyPlan(levelNumber, achievedSkillIds, override = state.w
   return addSkillBoosterExercises(basePlan, nextSkill);
 }
 
-function createWeeklyExerciseRow(dayIndex, name = "", volume = "") {
-  return `<li class="weekly-exercise-row" data-day-index="${dayIndex}"><input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}" value="${escapeHtml(name)}" required><input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}" value="${escapeHtml(volume)}" required><button class="text-button danger-button weekly-exercise-remove" type="button" data-action="remove-weekly-exercise">Feld entfernen</button></li>`;
+function normalizeExerciseImageUrl(value, throwOnInvalid = false) {
+  const imageUrl = String(value || "").trim();
+  if (!imageUrl) return "";
+  if (/^https?:\/\//i.test(imageUrl)) return imageUrl;
+  if (throwOnInvalid) throw new Error("Bild-URLs müssen mit http:// oder https:// beginnen.");
+  return "";
+}
+
+function createWeeklyExerciseRow(dayIndex, name = "", volume = "", imageUrl = "") {
+  const normalizedImageUrl = normalizeExerciseImageUrl(imageUrl);
+  return `<li class="weekly-exercise-row" data-day-index="${dayIndex}">
+    <input class="text-input weekly-exercise-name" name="exercise-name-${dayIndex}" value="${escapeHtml(name)}" placeholder="Übung" required>
+    <input class="text-input weekly-exercise-volume" name="exercise-volume-${dayIndex}" value="${escapeHtml(volume)}" placeholder="Wiederholungen / Zeit" required>
+    <input class="text-input weekly-exercise-image-url" name="exercise-image-${dayIndex}" value="${escapeHtml(normalizedImageUrl)}" placeholder="Bild-URL (optional, https://...)" inputmode="url">
+    <div class="weekly-exercise-image-preview${normalizedImageUrl ? "" : " is-hidden"}">${normalizedImageUrl ? `<img class="weekly-exercise-image" src="${escapeHtml(normalizedImageUrl)}" alt="Übungsbild">` : ""}</div>
+    <button class="text-button danger-button weekly-exercise-remove" type="button" data-action="remove-weekly-exercise">Feld entfernen</button>
+  </li>`;
 }
 
 function renderWeeklyPlanDayCard(item, dayIndex) {
-  return `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list" data-day-index="${dayIndex}">${item.exercises.map((exercise) => createWeeklyExerciseRow(dayIndex, exercise.name, exercise.volume)).join("")}</ul><button class="text-button weekly-exercise-add" type="button" data-action="add-weekly-exercise" data-day-index="${dayIndex}">+ Übung hinzufügen</button></article>`;
+  return `<article class="panel weekly-plan-card"><div class="weekly-plan-head"><p class="eyebrow">${escapeHtml(item.day)}</p><label class="field-label">Fokus<input class="text-input" name="focus-${dayIndex}" value="${escapeHtml(item.focus)}" required></label></div><ul class="weekly-exercise-list" data-day-index="${dayIndex}">${item.exercises.map((exercise) => createWeeklyExerciseRow(dayIndex, exercise.name, exercise.volume, exercise.imageUrl)).join("")}</ul><button class="text-button weekly-exercise-add" type="button" data-action="add-weekly-exercise" data-day-index="${dayIndex}">+ Übung hinzufügen</button></article>`;
 }
 
 function readWeeklyPlanFromForm(form, basePlan) {
@@ -428,15 +448,31 @@ function readWeeklyPlanFromForm(form, basePlan) {
   const days = basePlan.days.map((day, dayIndex) => ({
     day: day.day,
     focus: String(formData.get(`focus-${dayIndex}`) || "").trim(),
-    exercises: [...form.querySelectorAll(`.weekly-exercise-list[data-day-index="${dayIndex}"] .weekly-exercise-row`)].map((row) => ({
-      name: String(row.querySelector(".weekly-exercise-name")?.value || "").trim(),
-      volume: String(row.querySelector(".weekly-exercise-volume")?.value || "").trim()
-    })).filter((exercise) => exercise.name && exercise.volume)
+    exercises: [...form.querySelectorAll(`.weekly-exercise-list[data-day-index="${dayIndex}"] .weekly-exercise-row`)].map((row) => {
+      const name = String(row.querySelector(".weekly-exercise-name")?.value || "").trim();
+      const volume = String(row.querySelector(".weekly-exercise-volume")?.value || "").trim();
+      const imageUrl = normalizeExerciseImageUrl(row.querySelector(".weekly-exercise-image-url")?.value || "", true);
+      return imageUrl ? { name, volume, imageUrl } : { name, volume };
+    }).filter((exercise) => exercise.name && exercise.volume)
   }));
   if (days.some((day) => !day.exercises.length)) {
     throw new Error("Jeder Trainingstag braucht mindestens eine Übung.");
   }
   return days;
+}
+
+function updateWeeklyExercisePreview(row) {
+  const imageInput = row?.querySelector(".weekly-exercise-image-url");
+  const preview = row?.querySelector(".weekly-exercise-image-preview");
+  if (!imageInput || !preview) return;
+  const imageUrl = normalizeExerciseImageUrl(imageInput.value);
+  if (!imageUrl) {
+    preview.classList.add("is-hidden");
+    preview.innerHTML = "";
+    return;
+  }
+  preview.classList.remove("is-hidden");
+  preview.innerHTML = `<img class="weekly-exercise-image" src="${escapeHtml(imageUrl)}" alt="Übungsbild">`;
 }
 
 function escapeHtml(value = "") {
@@ -1530,15 +1566,27 @@ async function handleClick(event) {
 
 function handleChange(event) {
   const skillCheckbox = event.target.closest('input[name="skills"]');
-  if (!skillCheckbox) return;
-  const skillCard = skillCheckbox.closest(".skill-card");
-  if (!skillCard) return;
-  skillCard.classList.toggle("skill-card--achieved", skillCheckbox.checked);
+  if (skillCheckbox) {
+    const skillCard = skillCheckbox.closest(".skill-card");
+    if (!skillCard) return;
+    skillCard.classList.toggle("skill-card--achieved", skillCheckbox.checked);
+    return;
+  }
+  const imageInput = event.target.closest(".weekly-exercise-image-url");
+  if (!imageInput) return;
+  updateWeeklyExercisePreview(imageInput.closest(".weekly-exercise-row"));
+}
+
+function handleInput(event) {
+  const imageInput = event.target.closest(".weekly-exercise-image-url");
+  if (!imageInput) return;
+  updateWeeklyExercisePreview(imageInput.closest(".weekly-exercise-row"));
 }
 
 root.addEventListener("submit", handleSubmit);
 root.addEventListener("click", handleClick);
 root.addEventListener("change", handleChange);
+root.addEventListener("input", handleInput);
 
 if (firebaseConfigured) {
   attachAuthListener();

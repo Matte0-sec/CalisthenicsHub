@@ -91,6 +91,7 @@ npx firebase-tools emulators:start --only auth,firestore,storage
 - `groups/{groupId}/members/{uid}`: Mitgliedschaft und Rolle.
 - `groupInvites/{code}`: nicht auflistbare Einladungscodes; nur Gruppenadmins dürfen Codes verwalten.
 - `users/{uid}/joinAttempts/{groupId}`: privater, durch Security Rules geprüfter Beitrittsnachweis.
+- `users/{uid}/weeklyPlans/active`: optionaler Wochenplan-Override mit 7 Tagen; jede Übung enthält Name, Wiederholungen und optional `imageUrl` (http/https).
 - `avatars/{uid}/{fileName}` in Storage: nur vom Eigentümer beschreibbar; Lesen nur für den Eigentümer und Mitglieder derselben Gruppe.
 
 Level und Rangliste werden aus den Skill-IDs mit einer gemeinsamen gewichteten Berechnung abgeleitet. Skills sind Selbstauskünfte und werden nicht automatisch freigeschaltet oder unabhängig verifiziert.

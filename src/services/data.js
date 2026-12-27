@@ -56,8 +56,12 @@ function requireValidWeeklyPlanDays(days) {
         if (!exercise || typeof exercise !== "object") throw new Error("Ungültiger Übungseintrag im Wochenplan.");
         const name = String(exercise.name || "").trim();
         const volume = String(exercise.volume || "").trim();
+        const imageUrl = String(exercise.imageUrl || "").trim();
         if (!name || !volume) throw new Error("Jede Übung benötigt Name und Wiederholungen.");
-        return { name, volume };
+        if (imageUrl && !/^https?:\/\//i.test(imageUrl)) {
+          throw new Error("Übungsbilder müssen mit http:// oder https:// beginnen.");
+        }
+        return imageUrl ? { name, volume, imageUrl } : { name, volume };
       })
     };
   });
