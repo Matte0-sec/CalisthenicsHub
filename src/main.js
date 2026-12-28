@@ -68,11 +68,15 @@ const state = {
   calendarError: "",
   calendarGroupUnsubscribe: null,
   calendarPrivateUnsubscribe: null,
-  calendarLoadVersion: 0
+  calendarLoadVersion: 0,
+  calendarViewYear: new Date().getFullYear(),
+  calendarViewMonth: new Date().getMonth(),
+  calendarSelectedDate: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`
 };
 let authRevision = 0;
 let toastTimer;
 const MEMBER_PLAN_LOAD_TIMEOUT_MS = 7000;
+const CALENDAR_WEEKDAY_LABELS = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"];
 
 const navigation = [
   ["dashboard", "⌂", "Dashboard"],
@@ -570,6 +574,29 @@ function formatCalendarDate(value) {
   return new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }).format(asDate);
 }
 
+function toCalendarDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function buildCalendarDays(year, month) {
+  const firstDay = new Date(year, month, 1);
+  const lastDay = new Date(year, month + 1, 0);
+  const firstWeekday = (firstDay.getDay() + 6) % 7;
+  const lastWeekday = (lastDay.getDay() + 6) % 7;
+  const startDate = new Date(year, month, 1 - firstWeekday);
+  const endDate = new Date(year, month, lastDay.getDate() + (6 - lastWeekday));
+  const days = [];
+  for (let cursor = new Date(startDate); cursor <= endDate; cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 1)) {
+    days.push({
+      key: toCalendarDateKey(cursor),
+      dayNumber: cursor.getDate(),
+      isCurrentMonth: cursor.getMonth() === month,
+      isToday: toCalendarDateKey(cursor) === toCalendarDateKey(new Date())
+    });
+  }
+  return days;
+}
+
 function calendarTypeLabel(type) {
   return type === "skill-deadline" ? "Skill-Frist" : "Gemeinsames Training";
 }
@@ -882,17 +909,53 @@ function renderCalendarEvent(event) {
   </article>`;
 }
 
+function renderCalendarDayCell(day, eventsByDate) {
+  const dayEvents = eventsByDate.get(day.key) || [];
+  return `<button class="calendar-day${day.isCurrentMonth ? "" : " calendar-day--outside"}${day.isToday ? " calendar-day--today" : ""}" type="button" data-action="pick-calendar-date" data-date="${escapeHtml(day.key)}" title="${escapeHtml(formatCalendarDate(day.key))}">
+    <span class="calendar-day-number">${day.dayNumber}</span>
+    <div class="calendar-day-events">
+      ${dayEvents.slice(0, 3).map((event) => `<span class="calendar-day-event${event.visibility === "private" ? " calendar-day-event--private" : ""}">${escapeHtml(event.title)}</span>`).join("")}
+      ${dayEvents.length > 3 ? `<span class="calendar-day-more">+${dayEvents.length - 3}</span>` : ""}
+    </div>
+  </button>`;
+}
+
 function renderCalendar() {
   const events = state.calendarEvents;
+  const monthDate = new Date(state.calendarViewYear, state.calendarViewMonth, 1);
+  const monthLabel = new Intl.DateTimeFormat("de-DE", { month: "long", year: "numeric" }).format(monthDate);
+  const todayLabel = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "long", year: "numeric" }).format(new Date());
+  const calendarDays = buildCalendarDays(state.calendarViewYear, state.calendarViewMonth);
+  const eventsByDate = new Map();
+  for (const event of events) {
+    const key = String(event.eventDate || "");
+    if (!eventsByDate.has(key)) eventsByDate.set(key, []);
+    eventsByDate.get(key).push(event);
+  }
   return `<section class="page-content">
     <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> KALENDER</p><h1>Kalender<span class="heading-dot">.</span></h1><p class="muted">Plane gemeinsame Trainings oder Skill-Fristen und entscheide, ob alle oder nur du den Eintrag sehen.</p></div></div>
+    <section class="panel calendar-month-view">
+      <div class="calendar-toolbar">
+        <div class="calendar-toolbar-left">
+          <button class="icon-button" type="button" data-action="calendar-prev-month" aria-label="Vorheriger Monat">‹</button>
+          <h2>${escapeHtml(monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1))}</h2>
+          <button class="icon-button" type="button" data-action="calendar-next-month" aria-label="Nächster Monat">›</button>
+        </div>
+        <div class="calendar-toolbar-right">
+          <button class="text-button" type="button" data-action="calendar-go-today">Heute</button>
+          <span>Heute: ${escapeHtml(todayLabel)}</span>
+        </div>
+      </div>
+      <div class="calendar-weekdays">${CALENDAR_WEEKDAY_LABELS.map((label) => `<span>${label}</span>`).join("")}</div>
+      <div class="calendar-month-grid">${calendarDays.map((day) => renderCalendarDayCell(day, eventsByDate)).join("")}</div>
+    </section>
     <div class="calendar-layout">
       <form class="panel calendar-compose" data-form="calendar-event">
         <label class="field-label">Titel
           <input class="text-input" name="title" maxlength="80" placeholder="z. B. Team-Workout im Park" required>
         </label>
         <label class="field-label">Datum
-          <input class="text-input" type="date" name="eventDate" required>
+          <input class="text-input" type="date" name="eventDate" value="${escapeHtml(state.calendarSelectedDate)}" required>
         </label>
         <label class="field-label">Typ
           <select class="text-input" name="type" required>
@@ -1568,18 +1631,21 @@ async function handleSubmit(event) {
       form.reset();
       return;
     } else if (formType === "calendar-event") {
+      const eventDate = String(formData.get("eventDate") || "");
       await createCalendarEvent({
         uid: state.user.uid,
         displayName: state.profile.displayName,
         groupId: state.group.id,
         title: String(formData.get("title") || ""),
-        eventDate: String(formData.get("eventDate") || ""),
+        eventDate,
         type: String(formData.get("type") || ""),
         note: String(formData.get("note") || ""),
         visibility: String(formData.get("visibility") || "")
       });
+      state.calendarSelectedDate = eventDate || state.calendarSelectedDate;
       form.reset();
       showToast("Kalendereintrag gespeichert.");
+      if (state.view === "calendar") render();
       return;
     } else if (formType === "profile") {
       const displayName = String(formData.get("displayName")).trim();
@@ -1646,6 +1712,30 @@ async function handleClick(event) {
       console.error("Wochenplan konnte nicht zurückgesetzt werden.", error);
       showToast(friendlyError(error), true);
     }
+  } else if (action === "calendar-prev-month") {
+    const previousMonth = new Date(state.calendarViewYear, state.calendarViewMonth - 1, 1);
+    state.calendarViewYear = previousMonth.getFullYear();
+    state.calendarViewMonth = previousMonth.getMonth();
+    if (state.view === "calendar") render();
+  } else if (action === "calendar-next-month") {
+    const nextMonth = new Date(state.calendarViewYear, state.calendarViewMonth + 1, 1);
+    state.calendarViewYear = nextMonth.getFullYear();
+    state.calendarViewMonth = nextMonth.getMonth();
+    if (state.view === "calendar") render();
+  } else if (action === "calendar-go-today") {
+    const today = new Date();
+    state.calendarViewYear = today.getFullYear();
+    state.calendarViewMonth = today.getMonth();
+    state.calendarSelectedDate = toCalendarDateKey(today);
+    if (state.view === "calendar") render();
+  } else if (action === "pick-calendar-date") {
+    const picked = String(actionButton.dataset.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(picked)) return;
+    state.calendarSelectedDate = picked;
+    const [year, month] = picked.split("-").map(Number);
+    state.calendarViewYear = year;
+    state.calendarViewMonth = month - 1;
+    if (state.view === "calendar") render();
   } else if (action === "delete-calendar-event") {
     const eventId = String(actionButton.dataset.id || "");
     const visibility = String(actionButton.dataset.visibility || "");
