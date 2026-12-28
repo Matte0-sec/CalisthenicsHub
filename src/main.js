@@ -2,6 +2,8 @@ import { firebaseConfigured } from "./firebase.js";
 import { ensureUserProfile, login, logout, register, sendPasswordReset, subscribeToAuth } from "./services/auth.js";
 import {
   createGroup,
+  createCalendarEvent,
+  deleteCalendarEvent,
   deleteGroup,
   getActiveInvites,
   getGroup,
@@ -14,6 +16,8 @@ import {
   rotateInvite,
   saveUserWeeklyPlan,
   resetUserWeeklyPlan,
+  subscribeToGroupCalendarEvents,
+  subscribeToPrivateCalendarEvents,
   getUserWeeklyPlan,
   sendGroupChatMessage,
   subscribeToGroupChat,
@@ -56,7 +60,15 @@ const state = {
   chatError: "",
   chatUnsubscribe: null,
   chatSubscribedGroupId: null,
-  chatLoadVersion: 0
+  chatLoadVersion: 0,
+  calendarEvents: [],
+  calendarGroupEvents: [],
+  calendarPrivateEvents: [],
+  calendarLoading: false,
+  calendarError: "",
+  calendarGroupUnsubscribe: null,
+  calendarPrivateUnsubscribe: null,
+  calendarLoadVersion: 0
 };
 let authRevision = 0;
 let toastTimer;
@@ -67,6 +79,7 @@ const navigation = [
   ["members", "◉", "Mitglieder"],
   ["skills", "✦", "Skills"],
   ["weekly-plan", "▦", "Wochenplan"],
+  ["calendar", "◷", "Kalender"],
   ["group-chat", "✉", "Gruppenchat"],
   ["leaderboard", "↗", "Rangliste"],
   ["profile", "◎", "Mein Profil"],
@@ -550,6 +563,28 @@ function formatDateTime(timestamp) {
   }).format(timestamp.toDate());
 }
 
+function formatCalendarDate(value) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return "Kein Datum";
+  const [year, month, day] = String(value).split("-").map(Number);
+  const asDate = new Date(Date.UTC(year, month - 1, day));
+  return new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }).format(asDate);
+}
+
+function calendarTypeLabel(type) {
+  return type === "skill-deadline" ? "Skill-Frist" : "Gemeinsames Training";
+}
+
+function getMergedCalendarEvents() {
+  const allEvents = [...state.calendarGroupEvents, ...state.calendarPrivateEvents];
+  return allEvents.sort((a, b) => {
+    const dateCompare = (a.eventDate || "").localeCompare(b.eventDate || "");
+    if (dateCompare) return dateCompare;
+    const aMillis = a.createdAt?.toMillis?.() ?? 0;
+    const bMillis = b.createdAt?.toMillis?.() ?? 0;
+    return bMillis - aMillis;
+  });
+}
+
 function getSortedMembers(members = state.members) {
   return [...members].sort((a, b) => {
     const levelDifference = getLevel(b.achievedSkillIds).level - getLevel(a.achievedSkillIds).level;
@@ -825,6 +860,67 @@ function renderWeeklyPlan() {
   </section>`;
 }
 
+function renderCalendarEvent(event) {
+  const isOwnEvent = event.ownerUid === state.user.uid;
+  const ownerName = isOwnEvent ? "Du" : (event.ownerName || "Mitglied");
+  const visibilityLabel = event.visibility === "private" ? "Nur ich" : "Alle";
+  const visibilityClass = event.visibility === "private" ? "calendar-visibility--private" : "calendar-visibility--group";
+  return `<article class="panel calendar-event-card">
+    <div class="calendar-event-head">
+      <div>
+        <p class="eyebrow">${escapeHtml(calendarTypeLabel(event.type))}</p>
+        <h2>${escapeHtml(event.title || "Kalendereintrag")}</h2>
+      </div>
+      <span class="calendar-date-pill">${escapeHtml(formatCalendarDate(event.eventDate))}</span>
+    </div>
+    <div class="calendar-meta">
+      <span>Von ${escapeHtml(ownerName)}</span>
+      <span class="${visibilityClass}">${escapeHtml(visibilityLabel)}</span>
+    </div>
+    ${event.note ? `<p class="calendar-note">${escapeHtml(event.note)}</p>` : ""}
+    ${isOwnEvent ? `<button class="text-button danger-button" type="button" data-action="delete-calendar-event" data-id="${escapeHtml(event.id)}" data-visibility="${escapeHtml(event.visibility)}">Eintrag löschen</button>` : ""}
+  </article>`;
+}
+
+function renderCalendar() {
+  const events = state.calendarEvents;
+  return `<section class="page-content">
+    <div class="page-heading"><div><p class="eyebrow">${escapeHtml(state.group.name)} <span class="heading-slash">/</span> KALENDER</p><h1>Kalender<span class="heading-dot">.</span></h1><p class="muted">Plane gemeinsame Trainings oder Skill-Fristen und entscheide, ob alle oder nur du den Eintrag sehen.</p></div></div>
+    <div class="calendar-layout">
+      <form class="panel calendar-compose" data-form="calendar-event">
+        <label class="field-label">Titel
+          <input class="text-input" name="title" maxlength="80" placeholder="z. B. Team-Workout im Park" required>
+        </label>
+        <label class="field-label">Datum
+          <input class="text-input" type="date" name="eventDate" required>
+        </label>
+        <label class="field-label">Typ
+          <select class="text-input" name="type" required>
+            <option value="training">Gemeinsames Training</option>
+            <option value="skill-deadline">Skill-Frist</option>
+          </select>
+        </label>
+        <label class="field-label">Sichtbarkeit
+          <select class="text-input" name="visibility" required>
+            <option value="group">Alle sehen es</option>
+            <option value="private">Nur ich</option>
+          </select>
+        </label>
+        <label class="field-label">Notiz (optional)
+          <textarea class="text-input chat-textarea" name="note" maxlength="280" placeholder="Uhrzeit, Treffpunkt oder Ziel …"></textarea>
+        </label>
+        <button class="button button--primary" type="submit">Eintrag speichern <span aria-hidden="true">→</span></button>
+      </form>
+      <section class="calendar-events">
+        ${state.calendarLoading ? `<p class="empty-note">Kalender wird geladen …</p>` : ""}
+        ${state.calendarError ? `<p class="empty-note">${escapeHtml(state.calendarError)}</p>` : ""}
+        ${!state.calendarLoading && !state.calendarError && !events.length ? `<p class="empty-note">Noch keine Kalendereinträge. Erstelle deinen ersten Termin.</p>` : ""}
+        ${events.map((event) => renderCalendarEvent(event)).join("")}
+      </section>
+    </div>
+  </section>`;
+}
+
 function renderChatMessage(message) {
   const isOwn = message.senderUid === state.user.uid;
   const sender = state.members.find((member) => member.uid === message.senderUid);
@@ -1006,6 +1102,7 @@ function renderWorkspace() {
     members: renderMembers,
     skills: renderSkills,
     "weekly-plan": renderWeeklyPlan,
+    calendar: renderCalendar,
     "group-chat": renderGroupChat,
     leaderboard: renderLeaderboard,
     profile: renderProfile,
@@ -1097,6 +1194,18 @@ function stopGroupChatSubscription() {
   state.chatLoadVersion += 1;
 }
 
+function stopCalendarSubscriptions() {
+  if (typeof state.calendarGroupUnsubscribe === "function") {
+    state.calendarGroupUnsubscribe();
+  }
+  if (typeof state.calendarPrivateUnsubscribe === "function") {
+    state.calendarPrivateUnsubscribe();
+  }
+  state.calendarGroupUnsubscribe = null;
+  state.calendarPrivateUnsubscribe = null;
+  state.calendarLoadVersion += 1;
+}
+
 function subscribeToCurrentGroupChat(groupId) {
   const normalizedGroupId = String(groupId || "").trim();
   if (!normalizedGroupId) {
@@ -1130,15 +1239,74 @@ function subscribeToCurrentGroupChat(groupId) {
   });
 }
 
+function subscribeToCurrentCalendar(groupId, uid) {
+  const normalizedGroupId = String(groupId || "").trim();
+  const normalizedUid = String(uid || "").trim();
+  if (!normalizedGroupId || !normalizedUid) {
+    stopCalendarSubscriptions();
+    state.calendarEvents = [];
+    state.calendarGroupEvents = [];
+    state.calendarPrivateEvents = [];
+    state.calendarLoading = false;
+    state.calendarError = "";
+    return;
+  }
+
+  stopCalendarSubscriptions();
+  const loadVersion = ++state.calendarLoadVersion;
+  state.calendarEvents = [];
+  state.calendarGroupEvents = [];
+  state.calendarPrivateEvents = [];
+  state.calendarLoading = true;
+  state.calendarError = "";
+  let groupReady = false;
+  let privateReady = false;
+
+  function updateCalendarState() {
+    if (loadVersion !== state.calendarLoadVersion) return;
+    state.calendarEvents = getMergedCalendarEvents();
+    if (groupReady && privateReady) state.calendarLoading = false;
+    if (state.view === "calendar") render();
+  }
+
+  function handleCalendarError(error) {
+    console.error("Kalenderdaten konnten nicht geladen werden.", error);
+    if (loadVersion !== state.calendarLoadVersion) return;
+    state.calendarLoading = false;
+    state.calendarError = friendlyError(error);
+    if (state.view === "calendar") render();
+  }
+
+  state.calendarGroupUnsubscribe = subscribeToGroupCalendarEvents(normalizedGroupId, (events) => {
+    if (loadVersion !== state.calendarLoadVersion) return;
+    groupReady = true;
+    state.calendarGroupEvents = events;
+    updateCalendarState();
+  }, handleCalendarError);
+
+  state.calendarPrivateUnsubscribe = subscribeToPrivateCalendarEvents(normalizedUid, normalizedGroupId, (events) => {
+    if (loadVersion !== state.calendarLoadVersion) return;
+    privateReady = true;
+    state.calendarPrivateEvents = events;
+    updateCalendarState();
+  }, handleCalendarError);
+}
+
 async function refreshWorkspace(initialProfile = null) {
   const profile = initialProfile ?? await getProfile(state.user.uid);
   state.profile = profile;
   state.weeklyPlanOverride = await getUserWeeklyPlan(state.user.uid);
   if (!profile.groupId) {
     stopGroupChatSubscription();
+    stopCalendarSubscriptions();
     state.chatMessages = [];
     state.chatLoading = false;
     state.chatError = "";
+    state.calendarEvents = [];
+    state.calendarGroupEvents = [];
+    state.calendarPrivateEvents = [];
+    state.calendarLoading = false;
+    state.calendarError = "";
     state.group = null;
     state.members = [];
     state.invites = [];
@@ -1167,6 +1335,7 @@ async function refreshWorkspace(initialProfile = null) {
     role: member.uid === group.ownerUid ? "admin" : "member"
   }));
   subscribeToCurrentGroupChat(profile.groupId);
+  subscribeToCurrentCalendar(profile.groupId, state.user.uid);
   if (state.adminSkillTargetUid && !state.members.some((member) => member.uid === state.adminSkillTargetUid)) {
     state.adminSkillTargetUid = null;
     if (state.adminEditorMode === "skills") state.adminEditorMode = null;
@@ -1251,6 +1420,7 @@ function attachAuthListener() {
   subscribeToAuth(async (user) => {
     const revision = ++authRevision;
     stopGroupChatSubscription();
+    stopCalendarSubscriptions();
     state.user = user;
     state.profile = null;
     state.group = null;
@@ -1271,6 +1441,11 @@ function attachAuthListener() {
     state.chatMessages = [];
     state.chatLoading = false;
     state.chatError = "";
+    state.calendarEvents = [];
+    state.calendarGroupEvents = [];
+    state.calendarPrivateEvents = [];
+    state.calendarLoading = false;
+    state.calendarError = "";
     if (!user) {
       clearAvatarCache();
       state.loading = false;
@@ -1392,6 +1567,20 @@ async function handleSubmit(event) {
       });
       form.reset();
       return;
+    } else if (formType === "calendar-event") {
+      await createCalendarEvent({
+        uid: state.user.uid,
+        displayName: state.profile.displayName,
+        groupId: state.group.id,
+        title: String(formData.get("title") || ""),
+        eventDate: String(formData.get("eventDate") || ""),
+        type: String(formData.get("type") || ""),
+        note: String(formData.get("note") || ""),
+        visibility: String(formData.get("visibility") || "")
+      });
+      form.reset();
+      showToast("Kalendereintrag gespeichert.");
+      return;
     } else if (formType === "profile") {
       const displayName = String(formData.get("displayName")).trim();
       await updateDisplayName(state.user.uid, displayName);
@@ -1455,6 +1644,23 @@ async function handleClick(event) {
       showToast("Der Wochenplan wurde auf den Level-Standard zurückgesetzt.");
     } catch (error) {
       console.error("Wochenplan konnte nicht zurückgesetzt werden.", error);
+      showToast(friendlyError(error), true);
+    }
+  } else if (action === "delete-calendar-event") {
+    const eventId = String(actionButton.dataset.id || "");
+    const visibility = String(actionButton.dataset.visibility || "");
+    if (!eventId || (visibility !== "group" && visibility !== "private")) return;
+    if (!window.confirm("Kalendereintrag wirklich löschen?")) return;
+    try {
+      await deleteCalendarEvent({
+        uid: state.user.uid,
+        groupId: state.group.id,
+        eventId,
+        visibility
+      });
+      showToast("Kalendereintrag gelöscht.");
+    } catch (error) {
+      console.error("Kalendereintrag konnte nicht gelöscht werden.", error);
       showToast(friendlyError(error), true);
     }
   } else if (action === "add-weekly-exercise") {

@@ -49,6 +49,19 @@ function sampleChatMessage(senderUid, senderName) {
   };
 }
 
+function sampleCalendarEvent(ownerUidValue, ownerName, date, type = "training", note = "Treffpunkt 18:00") {
+  return {
+    ownerUid: ownerUidValue,
+    ownerName,
+    title: "Plan",
+    eventDate: date,
+    type,
+    note,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+}
+
 async function createGroup() {
   const db = testEnv.authenticatedContext(ownerUid).firestore();
   const batch = writeBatch(db);
@@ -239,6 +252,56 @@ describe("Firestore access rules", () => {
     const outsiderDb = testEnv.authenticatedContext(otherUid).firestore();
     await assertFails(getDoc(doc(outsiderDb, "groups", groupId, "messages", "msg-1")));
     await assertFails(setDoc(doc(outsiderDb, "groups", groupId, "messages", "msg-2"), sampleChatMessage(otherUid, "Outside")));
+  });
+
+  it("allows members to create group calendar events and blocks outsider access", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertSucceeds(setDoc(
+      doc(memberDb, "groups", groupId, "calendarEvents", "group-event"),
+      sampleCalendarEvent(memberUid, "Member", "2027-01-08", "training", "Park Session")
+    ));
+
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(getDoc(doc(ownerDb, "groups", groupId, "calendarEvents", "group-event")));
+
+    const outsiderDb = testEnv.authenticatedContext(otherUid).firestore();
+    await assertFails(getDoc(doc(outsiderDb, "groups", groupId, "calendarEvents", "group-event")));
+    await assertFails(setDoc(
+      doc(outsiderDb, "groups", groupId, "calendarEvents", "outside-event"),
+      sampleCalendarEvent(otherUid, "Outside", "2027-01-09")
+    ));
+  });
+
+  it("keeps private calendar events readable only by the owner", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertSucceeds(setDoc(
+      doc(memberDb, "users", memberUid, "calendarEvents", "private-event"),
+      {
+        ...sampleCalendarEvent(memberUid, "Member", "2027-01-10", "skill-deadline", "Planche bis Ende Januar"),
+        groupId
+      }
+    ));
+    await assertSucceeds(getDoc(doc(memberDb, "users", memberUid, "calendarEvents", "private-event")));
+
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertFails(getDoc(doc(ownerDb, "users", memberUid, "calendarEvents", "private-event")));
+  });
+
+  it("does not allow deleting another member's group calendar event", async () => {
+    await joinWithCode(memberUid, validCode);
+
+    const ownerDb = testEnv.authenticatedContext(ownerUid).firestore();
+    await assertSucceeds(setDoc(
+      doc(ownerDb, "groups", groupId, "calendarEvents", "owner-event"),
+      sampleCalendarEvent(ownerUid, "Owner", "2027-01-11")
+    ));
+
+    const memberDb = testEnv.authenticatedContext(memberUid).firestore();
+    await assertFails(deleteDoc(doc(memberDb, "groups", groupId, "calendarEvents", "owner-event")));
   });
 
   it("allows an admin to remove a regular member and clears that member's group link", async () => {

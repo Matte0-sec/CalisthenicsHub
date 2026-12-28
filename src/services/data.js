@@ -24,6 +24,9 @@ const MEMBER_DELETE_BATCH_SIZE = 5;
 const WEEKLY_PLAN_DOC_ID = "active";
 const CHAT_MESSAGE_LIMIT = 80;
 const MAX_CHAT_TEXT_LENGTH = 600;
+const CALENDAR_EVENT_LIMIT = 120;
+const MAX_CALENDAR_TITLE_LENGTH = 80;
+const MAX_CALENDAR_NOTE_LENGTH = 280;
 
 function createInviteCode() {
   const random = new Uint8Array(12);
@@ -184,6 +187,118 @@ export async function sendGroupChatMessage(groupId, sender, payload) {
     text: message.text,
     createdAt: serverTimestamp()
   });
+}
+
+function normalizeCalendarEventPayload(payload = {}) {
+  const title = String(payload.title || "").trim();
+  const eventDate = String(payload.eventDate || "").trim();
+  const type = String(payload.type || "").trim();
+  const note = String(payload.note || "").trim();
+  const visibility = String(payload.visibility || "").trim();
+
+  if (!title) throw new Error("Bitte gib einen Titel für den Kalendereintrag ein.");
+  if (title.length > MAX_CALENDAR_TITLE_LENGTH) {
+    throw new Error(`Kalender-Titel dürfen maximal ${MAX_CALENDAR_TITLE_LENGTH} Zeichen lang sein.`);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(eventDate)) {
+    throw new Error("Bitte wähle ein gültiges Datum aus.");
+  }
+  if (type !== "training" && type !== "skill-deadline") {
+    throw new Error("Bitte wähle einen gültigen Kalender-Typ.");
+  }
+  if (note.length > MAX_CALENDAR_NOTE_LENGTH) {
+    throw new Error(`Kalender-Notizen dürfen maximal ${MAX_CALENDAR_NOTE_LENGTH} Zeichen lang sein.`);
+  }
+  if (visibility !== "group" && visibility !== "private") {
+    throw new Error("Bitte wähle, wer den Eintrag sehen darf.");
+  }
+
+  return { title, eventDate, type, note, visibility };
+}
+
+export function subscribeToGroupCalendarEvents(groupId, onEvents, onError) {
+  const group = String(groupId || "").trim();
+  if (!group) throw new Error("Die Gruppe für den Kalender ist ungültig.");
+  const eventsQuery = query(
+    collection(db, "groups", group, "calendarEvents"),
+    orderBy("eventDate", "asc"),
+    limit(CALENDAR_EVENT_LIMIT)
+  );
+  return onSnapshot(eventsQuery, (snapshot) => {
+    const events = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data(), visibility: "group" }));
+    onEvents(events);
+  }, (error) => {
+    if (typeof onError === "function") onError(error);
+  });
+}
+
+export function subscribeToPrivateCalendarEvents(uid, groupId, onEvents, onError) {
+  const userId = String(uid || "").trim();
+  const group = String(groupId || "").trim();
+  if (!userId || !group) throw new Error("Der private Kalender konnte nicht geladen werden.");
+  const eventsQuery = query(
+    collection(db, "users", userId, "calendarEvents"),
+    where("groupId", "==", group),
+    limit(CALENDAR_EVENT_LIMIT)
+  );
+  return onSnapshot(eventsQuery, (snapshot) => {
+    const events = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data(), visibility: "private" }));
+    onEvents(events);
+  }, (error) => {
+    if (typeof onError === "function") onError(error);
+  });
+}
+
+export async function createCalendarEvent({ uid, displayName, groupId, title, eventDate, type, note, visibility }) {
+  const normalizedUid = String(uid || "").trim();
+  const normalizedName = String(displayName || "").trim();
+  const normalizedGroupId = String(groupId || "").trim();
+  if (!normalizedUid || !normalizedName || !normalizedGroupId) {
+    throw new Error("Kalendereintrag konnte nicht gespeichert werden.");
+  }
+  const payload = normalizeCalendarEventPayload({ title, eventDate, type, note, visibility });
+  const baseData = {
+    ownerUid: normalizedUid,
+    ownerName: normalizedName,
+    title: payload.title,
+    eventDate: payload.eventDate,
+    type: payload.type,
+    note: payload.note,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+
+  if (payload.visibility === "group") {
+    await addDoc(collection(db, "groups", normalizedGroupId, "calendarEvents"), baseData);
+    return;
+  }
+
+  await addDoc(collection(db, "users", normalizedUid, "calendarEvents"), {
+    ...baseData,
+    groupId: normalizedGroupId
+  });
+}
+
+export async function deleteCalendarEvent({ uid, groupId, eventId, visibility }) {
+  const normalizedUid = String(uid || "").trim();
+  const normalizedGroupId = String(groupId || "").trim();
+  const normalizedEventId = String(eventId || "").trim();
+  const normalizedVisibility = String(visibility || "").trim();
+  if (!normalizedUid || !normalizedGroupId || !normalizedEventId) {
+    throw new Error("Kalendereintrag konnte nicht gelöscht werden.");
+  }
+
+  if (normalizedVisibility === "group") {
+    await deleteDoc(doc(db, "groups", normalizedGroupId, "calendarEvents", normalizedEventId));
+    return;
+  }
+
+  if (normalizedVisibility === "private") {
+    await deleteDoc(doc(db, "users", normalizedUid, "calendarEvents", normalizedEventId));
+    return;
+  }
+
+  throw new Error("Unbekannte Sichtbarkeit für den Kalendereintrag.");
 }
 
 export async function createGroup(uid, groupName) {

@@ -156,6 +156,77 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function validCalendarType(type) {
+      return ["training", "skill-deadline"].hasAny([type]);
+    }
+
+    function validCalendarBase(data) {
+      return data.ownerUid == request.auth.uid
+        && data.ownerName is string
+        && data.ownerName.size() >= 2
+        && data.ownerName.size() <= 24
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.eventDate is string
+        && data.eventDate.matches("^\\d{4}-\\d{2}-\\d{2}$")
+        && validCalendarType(data.type)
+        && data.note is string
+        && data.note.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validPrivateCalendarEventCreate(data, uid) {
+      return data.keys().hasOnly([
+          "ownerUid", "ownerName", "title", "eventDate", "type", "note", "groupId", "createdAt", "updatedAt"
+        ])
+        && data.ownerUid == uid
+        && data.groupId is string
+        && isMember(data.groupId, uid)
+        && validCalendarBase(data)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function validPrivateCalendarEventUpdate(data, oldData, uid) {
+      return data.keys().hasOnly([
+          "ownerUid", "ownerName", "title", "eventDate", "type", "note", "groupId", "createdAt", "updatedAt"
+        ])
+        && data.ownerUid == uid
+        && data.groupId == oldData.groupId
+        && oldData.ownerUid == uid
+        && data.ownerName == oldData.ownerName
+        && data.createdAt == oldData.createdAt
+        && data.updatedAt == request.time
+        && isMember(data.groupId, uid)
+        && validCalendarBase(data);
+    }
+
+    function validGroupCalendarEventCreate(data, groupId) {
+      return data.keys().hasOnly([
+          "ownerUid", "ownerName", "title", "eventDate", "type", "note", "createdAt", "updatedAt"
+        ])
+        && isMember(groupId, request.auth.uid)
+        && data.ownerUid == request.auth.uid
+        && validCalendarBase(data)
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function validGroupCalendarEventUpdate(data, oldData, groupId) {
+      return data.keys().hasOnly([
+          "ownerUid", "ownerName", "title", "eventDate", "type", "note", "createdAt", "updatedAt"
+        ])
+        && isMember(groupId, request.auth.uid)
+        && oldData.ownerUid == request.auth.uid
+        && data.ownerUid == oldData.ownerUid
+        && data.ownerName == oldData.ownerName
+        && data.createdAt == oldData.createdAt
+        && data.updatedAt == request.time
+        && validCalendarBase(data);
+    }
+
     match /users/{uid} {
       allow get, list: if signedIn()
         && (request.auth.uid == uid
@@ -200,6 +271,19 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time;
         allow delete: if signedIn()
           && (request.auth.uid == uid || adminCanManageUser(uid));
+      }
+
+      match /calendarEvents/{eventId} {
+        allow get, list: if signedIn() && request.auth.uid == uid;
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && validPrivateCalendarEventCreate(request.resource.data, uid);
+        allow update: if signedIn()
+          && request.auth.uid == uid
+          && validPrivateCalendarEventUpdate(request.resource.data, resource.data, uid);
+        allow delete: if signedIn()
+          && request.auth.uid == uid
+          && resource.data.ownerUid == uid;
       }
     }
 
@@ -257,6 +341,17 @@ service cloud.firestore {
           && isMember(groupId, request.auth.uid)
           && validChatMessage(request.resource.data);
         allow update, delete: if false;
+      }
+
+      match /calendarEvents/{eventId} {
+        allow get, list: if isMember(groupId, request.auth.uid);
+        allow create: if signedIn()
+          && validGroupCalendarEventCreate(request.resource.data, groupId);
+        allow update: if signedIn()
+          && validGroupCalendarEventUpdate(request.resource.data, resource.data, groupId);
+        allow delete: if signedIn()
+          && isMember(groupId, request.auth.uid)
+          && resource.data.ownerUid == request.auth.uid;
       }
     }
 
