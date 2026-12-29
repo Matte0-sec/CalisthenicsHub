@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "537864725715",
+    "project_id": "cali-80920",
+    "storage_bucket": "cali-80920.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:537864725715:android:91a1fea55f0c0bc79ba026",
+        "android_client_info": {
+          "package_name": "app.calisthenicshub.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCs4x8ehIPp9z4z0WluiULtXz2lzVrhOBI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

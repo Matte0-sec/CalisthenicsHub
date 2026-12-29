@@ -15,6 +15,9 @@
     "test:rules": "firebase emulators:exec --only firestore,storage --project demo-calisthenics-hub \"vitest run tests\""
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
     "firebase": "^13.5.1"
   },
   "devDependencies": {
