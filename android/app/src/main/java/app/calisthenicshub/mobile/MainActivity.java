@@ -1,4 +1,4 @@
-package com.matteosec.calisthenicshub;
+package app.calisthenicshub.mobile;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
